@@ -1,0 +1,197 @@
+diff --git a/d3d12/crates/leonida-gpu/src/compose.rs b/d3d12/crates/leonida-gpu/src/compose.rs
+index 0884e6751..bc58d2e07 100644
+--- a/d3d12/crates/leonida-gpu/src/compose.rs
++++ b/d3d12/crates/leonida-gpu/src/compose.rs
+@@ -11,12 +11,10 @@ use windows::core::{PCSTR, s};
+ use crate::host::Host;
+ 
+ const SOURCE: &str = r#"
+-#define RS "DescriptorTable(SRV(t0, numDescriptors=2), visibility=SHADER_VISIBILITY_PIXEL), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP)"
+ Texture2D<float4> scene : register(t0);
+ Texture2D<float4> over : register(t1);
+ SamplerState smooth_ : register(s0);
+ struct V { float4 at : SV_Position; float2 uv : TEXCOORD0; };
+-[RootSignature(RS)]
+ V vs(uint id : SV_VertexID) {
+     V v;
+     v.uv = float2((id << 1) & 2, id & 2);
+@@ -58,7 +56,6 @@ float clean1(float x) {
+ float3 clean(float3 x) {
+     return float3(clean1(x.r), clean1(x.g), clean1(x.b));
+ }
+-[RootSignature(RS)]
+ float4 ps(V v) : SV_Target {
+     float3 s = sharpened(v.uv);
+     float4 o = over.SampleLevel(smooth_, v.uv, 0);
+@@ -132,8 +129,8 @@ fn compile_source(source: &str, entry: PCSTR, target: PCSTR) -> windows::core::R
+ impl Composer {
+     pub(crate) fn new(host: &Host, format: DXGI_FORMAT) -> windows::core::Result<Self> {
+         let (vs, ps) = (
+-            compile(s!("vs"), s!("vs_5_1"))?,
+-            compile(s!("ps"), s!("ps_5_1"))?,
++            compile(s!("vs"), s!("vs_5_0"))?,
++            compile(s!("ps"), s!("ps_5_0"))?,
+         );
+         // SAFETY: the blobs' own bytes, alive through the calls.
+         unsafe {
+@@ -141,7 +138,44 @@ impl Composer {
+                 std::slice::from_raw_parts(b.GetBufferPointer().cast::<u8>(), b.GetBufferSize())
+             };
+             let device = &host.device;
+-            let root: ID3D12RootSignature = device.CreateRootSignature(0, bytes(&vs))?;
++            let range = D3D12_DESCRIPTOR_RANGE {
++                RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
++                NumDescriptors: 2,
++                BaseShaderRegister: 0,
++                RegisterSpace: 0,
++                OffsetInDescriptorsFromTableStart: D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND,
++            };
++            let param = D3D12_ROOT_PARAMETER {
++                ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
++                Anonymous: D3D12_ROOT_PARAMETER_0 {
++                    DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE {
++                        NumDescriptorRanges: 1,
++                        pDescriptorRanges: &range,
++                    },
++                },
++                ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
++            };
++            let sampler = D3D12_STATIC_SAMPLER_DESC {
++                Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
++                AddressU: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
++                AddressV: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
++                AddressW: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
++                MaxLOD: f32::MAX,
++                ShaderRegister: 0,
++                ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
++                ..Default::default()
++            };
++            let rs_desc = D3D12_ROOT_SIGNATURE_DESC {
++                NumParameters: 1,
++                pParameters: &param,
++                NumStaticSamplers: 1,
++                pStaticSamplers: &sampler,
++                Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
++            };
++            let mut rs_blob: Option<ID3DBlob> = None;
++            D3D12SerializeRootSignature(&rs_desc, D3D_ROOT_SIGNATURE_VERSION_1, &mut rs_blob, None)?;
++            let rs_blob = rs_blob.ok_or_else(windows::core::Error::empty)?;
++            let root: ID3D12RootSignature = device.CreateRootSignature(0, bytes(&rs_blob))?;
+             let code = |b: &ID3DBlob| D3D12_SHADER_BYTECODE {
+                 pShaderBytecode: b.GetBufferPointer(),
+                 BytecodeLength: b.GetBufferSize(),
+diff --git a/d3d12/crates/leonida-gpu/src/pipeline.rs b/d3d12/crates/leonida-gpu/src/pipeline.rs
+index 372951487..39c0f22fd 100644
+--- a/d3d12/crates/leonida-gpu/src/pipeline.rs
++++ b/d3d12/crates/leonida-gpu/src/pipeline.rs
+@@ -851,7 +851,6 @@ pub(crate) fn made() -> u64 {
+ static DROPS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+ 
+ /// Shader hashes as printed in the pipeline diagnostics.
+-#[cfg(all(windows, feature = "diagnostics"))]
+ fn parse_skip_hashes(value: &str) -> Vec<String> {
+     value
+         .split(',')
+@@ -871,17 +870,26 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
+         .collect()
+ }
+ 
++pub(super) fn skip_hash_set() -> &'static std::collections::HashSet<String> {
++    static HASHES: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
++    HASHES.get_or_init(|| {
++        let value = std::env::var("LEONIDA_SKIP_PIPELINES").unwrap_or_default();
++        parse_skip_hashes(&value).into_iter().collect()
++    })
++}
++
++pub(super) fn has_skipped_shader(shaders: &[Arc<Shader>]) -> bool {
++    let hashes = skip_hash_set();
++    !hashes.is_empty() && shaders.iter().any(|shader| hashes.contains(&shader.hash))
++}
++
+ #[cfg(all(windows, feature = "diagnostics"))]
+ fn skipped_shader(p: &Pipeline) -> Option<&str> {
+     // Leonida: a set, not a list. The launcher skips some 1,034 ray-tracing shaders, and every draw and dispatch
+     // asks here (diagnostics builds, which are the ones played): a scan of the list for each of the pipeline's
+     // shaders was ~3,000 string compares a draw, 23% of the list threads' running time in a Series X frame of
+     // ~6,000 draws (profile prof2, memmove/memcmp under prepare_for, dispatch and execute_indirect).
+-    static HASHES: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
+-    let hashes = HASHES.get_or_init(|| {
+-        let value = std::env::var("LEONIDA_SKIP_PIPELINES").unwrap_or_default();
+-        parse_skip_hashes(&value).into_iter().collect()
+-    });
++    let hashes = skip_hash_set();
+     if hashes.is_empty() {
+         return None;
+     }
+diff --git a/d3d12/crates/leonida-gpu/src/pipeline/make.rs b/d3d12/crates/leonida-gpu/src/pipeline/make.rs
+index fac23dab8..facad95c2 100644
+--- a/d3d12/crates/leonida-gpu/src/pipeline/make.rs
++++ b/d3d12/crates/leonida-gpu/src/pipeline/make.rs
+@@ -193,6 +193,9 @@ impl Pending {
+ 
+     fn make(&self) {
+         self.make_with(|| {
++            if super::has_skipped_shader(&self.shaders) {
++                return None;
++            }
+             let began = Instant::now();
+             let made = HostPipeline::new(&self.shaders, self.graphics.as_deref());
+             super::library::note_time(&self.key, began.elapsed().as_millis() as u64);
+diff --git a/d3d12/crates/leonida-shader/src/emit/lower.rs b/d3d12/crates/leonida-shader/src/emit/lower.rs
+index 0e7523e0f..d5443e59f 100644
+--- a/d3d12/crates/leonida-shader/src/emit/lower.rs
++++ b/d3d12/crates/leonida-shader/src/emit/lower.rs
+@@ -15542,10 +15542,12 @@ impl<'a> Lower<'a> {
+     }
+ 
+     /// The block a lane stopped by [`LOOP_LIMIT`] leaves through.
++    ///
++    /// A fresh block is emitted per loop rather than sharing one across loops:
++    /// two loops branching to the same exit `ret` block triggers a CFG
++    /// structurization bug in vkd3d-proton's `dxil-spirv` (unterminated
++    /// `OpLabel` before `OpFunctionEnd`, faulting `vkCreateComputePipelines`).
+     fn abort_block(&mut self) -> usize {
+-        if let Some(a) = self.abort {
+-            return a;
+-        }
+         let a = self.s.m.new_block();
+         if self.s.pixel {
+             let t = self.s.m.bool(true);
+diff --git a/scripts/play-linux.sh b/scripts/play-linux.sh
+index 35a44256f..38044c493 100755
+--- a/scripts/play-linux.sh
++++ b/scripts/play-linux.sh
+@@ -42,7 +42,19 @@ system32=$WINEPREFIX/drive_c/windows/system32
+ for dll in d3d12.dll d3d12core.dll; do
+     if ! cmp -s "$vkd3d/$dll" "$system32/$dll"; then cp "$vkd3d/$dll" "$system32/$dll"; fi
+ done
+-export WINEDLLOVERRIDES="d3d12,d3d12core=n${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
++overrides="d3d12,d3d12core=n"
++# Wine's builtin wined3d dxgi.dll can fault under PRIME offload; prefer DXVK dxgi.dll if present.
++dxgi_src=${LEONIDA_DXGI:-}
++if [ -z "$dxgi_src" ]; then
++    for cand in "$vkd3d/dxgi.dll" "$HOME/.wine/drive_c/windows/system32/dxgi.dll" /usr/share/dxvk/x64/dxgi.dll; do
++        if [ -f "$cand" ] && [ "$(wc -c < "$cand")" -gt 1048576 ]; then dxgi_src=$cand; break; fi
++    done
++fi
++if [ -n "$dxgi_src" ] && [ -f "$dxgi_src" ]; then
++    if ! cmp -s "$dxgi_src" "$system32/dxgi.dll"; then cp "$dxgi_src" "$system32/dxgi.dll"; fi
++    overrides="$overrides;dxgi=n"
++fi
++export WINEDLLOVERRIDES="$overrides${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+ 
+ # Where the title's files are, and where the caches and saves go.
+ export LEONIDA_GAME_DIR=${LEONIDA_GAME_DIR:-$(cd "$(dirname "$game_exe")" && pwd)}
+@@ -64,8 +76,11 @@ set_default LEONIDA_CARD_BUFFERS_MIN_MB 1
+ set_default LEONIDA_CARD_BUFFERS_MB 1536
+ set_default LEONIDA_COMPOSE 1
+ set_default LEONIDA_NAN_SCRUB 1
++set_default LEONIDA_AMBIENT 0.8
++set_default LEONIDA_AMBIENT_ALPHA 4
+ set_default LEONIDA_AMBIENT_AIR 1.5
+ set_default LEONIDA_AMBIENT_MOST 2
++set_default LEONIDA_SKIP_BINK 1
+ # Match the Windows launcher defaults; explicit 0 keeps either path off for comparisons.
+ set_default LEONIDA_COPY_SCOPED 1
+ set_default LEONIDA_PORT_DESCRIPTORS 1
