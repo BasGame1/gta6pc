@@ -1,9 +1,9 @@
 <p align="center">
-  <a href="https://github.com/BasGame1/gta2pc">
-    <img src="assets/gta2pc.png" alt="gta2pc" width="320">
+  <a href="https://github.com/BasGame1/gta6pc">
+    <img src="assets/helpmenu.png" alt="gta6pc" width="820">
   </a>
 </p>
-
+  
 **Native Windows & Linux compatibility runtime and asset toolchain for *Grand Theft Auto VI* (Xbox Series).**
 
 ![microsoft](https://www.readmecodegen.com/api/social-icon?name=microsoft&size=28)
@@ -12,7 +12,7 @@
 ![xbox](https://www.readmecodegen.com/api/social-icon?name=xbox&size=28)
 ![rockstargames](https://www.readmecodegen.com/api/social-icon?name=rockstargames&size=28)
 
-[Translations](docs/i18n/README.md) • [Installation](#installation) • [Architecture & Benchmarks](docs/architecture.md) • [Status Logs](docs/status.md) • [Roadmap](docs/objectives.md) • [Discord](https://discord.gg/ETf4qj5acN) • [Telegram](https://t.me/PixelifyNext)
+[Translations](docs/i18n/README.md) • [Installation](#installation) • [Architecture & Benchmarks](docs/architecture.md) • [Status Logs](docs/status.md) • [Roadmap](docs/objectives.md) • [Telegram](https://t.me/PixelifyNext)
 
 > **Legal & Local-Only Notice:** This repository contains source code and build scripts only—no game binaries, keys, or copyrighted assets are included. You must supply an unpacked Xbox Series retail copy (`v1.0.2.1`) locally on disk.
 
