@@ -49,3 +49,13 @@ __pycache__/
 # Ignore build folders
 prs/
 file_check/target/
+
+# Logs
+logs/
+
+# Cache files
+*.cache
+*.cache.write
+
+# Txt files to ignore
+*.txtignore
