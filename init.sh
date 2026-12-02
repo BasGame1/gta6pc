@@ -7,7 +7,17 @@ ROOT_DIR="$(pwd)"
 # !! Hardcode the path to your game executable here if you don't want to pass it as the 2nd argument
 EXE_PATH=''
 ORIGIN="https://github.com/BasGame1/gta6pc.git"
-NVD_ARGS="DISPLAY=:0 __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json __VK_LAYER_NV_optimus=NVIDIA_only DXVK_FILTER_DEVICE_NAME=NVIDIA LEONIDA_RUNTIME=\"$ROOT_DIR/d3d12/target/x86_64-pc-windows-gnu/release/leonida.exe\" LEONIDA_VKD3D=\"$ROOT_DIR/dist/linux/vkd3d-proton\""
+NVD_ARGS="export DISPLAY=:0
+export WINEPREFIX="$HOME/.local/share/leonida-wine"
+export LEONIDA_D3D12=vulkan
+export LEONIDA_VK_DEVICE=NVIDIA
+export LEONIDA_ARENA_MB=2048
+export LEONIDA_PIPELINE_CACHE_BYTES=4294967296
+export LEONIDA_KBM_GTA=1
+export LEONIDA_KEYBOARD_PAD=always
+# export LEONIDA_TITLE_WATCHDOG=0
+# export LEONIDA_TITLE_WATCHDOG_KICK=<trap_rva>,<kick_rva>
+"
 AMD_ARGS=""
 
 # Default is nvidia, for amd add the neccesary args
@@ -18,7 +28,7 @@ ARGS="$NVD_ARGS"
 help_menu() {
    printc "---HELP MENU---"
    printc "USAGE: ./init.sh [-i|-u|-b|-h] [exe_path]"
-   printc "-i Installs and compiles files"
+   printc "-c Compiles the runtime and files"
    printc "-b Boots the game (uses 2nd arg if provided, otherwise hardcoded EXE_PATH)"
    printc "-u Updates the project to the latest version"
    printc "-h Shows this menu"
@@ -36,17 +46,16 @@ mark_installed() {
    touch "$ROOT_DIR/logs/installed"
 }
 
-install() {
-   # Comment until the final build is finished
-   info "Installing and compiling files"
-   git submodule update --init --recursive
-   #git apply patches/wine-fixes.patch
-   rustup target add x86_64-pc-windows-gnu
-   #make
-   #cargo build --manifest-path d3d12/Cargo.toml --release --target x86_64-pc-windows-gnu --locked --bin leonida
-   mkdir -p "$ROOT_DIR/dist/linux/vkd3d-proton"
-   #python3 -I scripts/fetch_vkd3d_proton.py --out "$ROOT_DIR/dist/linux/vkd3d-proton"
-   #"$ROOT_DIR/scripts/Build.sh"
+compile_rt() {
+  printc "Compiling the runtime and files"
+  cmake -S runtime -B runtime/build/linux -G Ninja -DLEONIDA_VULKAN_HEADERS_FETCH=ON
+  cmake --build runtime/build/linux --target vk_pipeline_check -j"$(nproc)"
+  dotnet build tools/rpf9dump/rpf9dump.csproj -c Release
+  cmake -S runtime -B runtime/build/windows -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link -DCMAKE_BUILD_TYPE=RelWithDebInfo -DXWIN_SDK="$HOME/.local/share/xwin-sdk"
+  cmake --build runtime/build/windows --target gta6rt gta6rt_tls_host -j"$(nproc)"
+  python3 -I make_game.py --game "/path/to/GTA6.Xbox.v1.0.2.1" --work "$HOME/Downloads/work" --out "$HOME/Downloads/work/out" --runtime-build runtime/build/windows
+  python3 -I make_game.py --game "/path/to/GTA6.Xbox.v1.0.2.1" --work "$HOME/Downloads/work" --out "$HOME/Downloads/work/out" --runtime-build runtime/build/windows --with-extension
+  python3 -I tools/build_victory_extension.py --out "$HOME/Downloads/work/out"
    mark_installed
    success "Install completed"
 }
@@ -62,7 +71,7 @@ boot() {
       exit 1
    fi
    info "Booting GTA VI using: $EXE_PATH"
-   eval "$ARGS \"$ROOT_DIR/scripts/play-linux.sh\" \"$EXE_PATH\"" &
+   eval "$ARGS \"$HOME/Downloads/work/out/gta6rt.sh\" \"$EXE_PATH\"" &
 }
 
 update() {
@@ -79,8 +88,8 @@ get_args() {
          h|help|-h|--help)
             help_menu
             ;;
-         i|install|-i|--install)
-            install
+         c|compile|-c|--compile)
+            compile_rt
             ;;
          b|boot|-b|--boot)
             boot $2

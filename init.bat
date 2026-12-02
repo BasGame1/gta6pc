@@ -6,20 +6,31 @@ if "%ROOT_DIR:~-1%"=="\" set "ROOT_DIR=%ROOT_DIR:~0,-1%"
 
 set "HELPER=%ROOT_DIR%\scripts\helper.bat"
 if not exist "%HELPER%" (
-    echo Could not load helper, exiting
-    exit /b 255
+   echo Could not load helper, exiting
+   exit /b 255
 )
 
-rem !! Set the path to your game folder or executable if not passed as the second argument
+rem !! Hardcode the path to your game executable here if you don't want to pass it as the 2nd argument
 set "GAME_EXE="
+set "GAME_DIR=C:\path\to\GTA6.Xbox.v1.0.2.1"
+set "WORK_DIR=%USERPROFILE%\Downloads\work"
+set "OUT_DIR=%USERPROFILE%\Downloads\work\out"
 set "ORIGIN=https://github.com/BasGame1/gta6pc.git"
 set "INSTALL_MARKER=%ROOT_DIR%\logs\installed"
+
+set "LEONIDA_D3D12=vulkan"
+set "LEONIDA_VK_DEVICE=NVIDIA"
+set "LEONIDA_ARENA_MB=2048"
+set "LEONIDA_PIPELINE_CACHE_BYTES=4294967296"
+set "LEONIDA_KBM_GTA=1"
+set "LEONIDA_KEYBOARD_PAD=always"
+rem set "LEONIDA_TITLE_WATCHDOG=0"
+rem set "LEONIDA_TITLE_WATCHDOG_KICK=<trap_rva>,<kick_rva>"
 
 call "%HELPER%" banner
 
 set "ARG1=%~1"
 set "ARG2=%~2"
-if not "%ARG2%"=="" set "GAME_EXE=%ARG2%"
 
 if "%ARG1%"=="" goto :default_flow
 if /I "%ARG1%"=="-h" goto :help_menu
@@ -27,10 +38,14 @@ if /I "%ARG1%"=="--help" goto :help_menu
 if /I "%ARG1%"=="h" goto :help_menu
 if /I "%ARG1%"=="help" goto :help_menu
 
-if /I "%ARG1%"=="-i" goto :install_cmd
-if /I "%ARG1%"=="--install" goto :install_cmd
-if /I "%ARG1%"=="i" goto :install_cmd
-if /I "%ARG1%"=="install" goto :install_cmd
+if /I "%ARG1%"=="-c" goto :compile_cmd
+if /I "%ARG1%"=="--compile" goto :compile_cmd
+if /I "%ARG1%"=="c" goto :compile_cmd
+if /I "%ARG1%"=="compile" goto :compile_cmd
+if /I "%ARG1%"=="-i" goto :compile_cmd
+if /I "%ARG1%"=="--install" goto :compile_cmd
+if /I "%ARG1%"=="i" goto :compile_cmd
+if /I "%ARG1%"=="install" goto :compile_cmd
 
 if /I "%ARG1%"=="-b" goto :boot_cmd
 if /I "%ARG1%"=="--boot" goto :boot_cmd
@@ -46,25 +61,25 @@ goto :help_menu
 
 :help_menu
 call "%HELPER%" printc "---HELP MENU---"
-call "%HELPER%" printc "USAGE: init.bat [-i|-u|-b|-h] [game_path]"
-call "%HELPER%" printc "-i, --install   Installs submodules, fetches D3D12 SDK, and compiles"
-call "%HELPER%" printc "-b, --boot      Boots the game on Windows (requires game path as 2nd arg or GAME_EXE)"
-call "%HELPER%" printc "-u, --update    Updates the repository and submodules"
-call "%HELPER%" printc "-h, --help      Shows this menu"
-call "%HELPER%" printc "With no arguments: updates, installs if not yet installed, and boots"
+call "%HELPER%" printc "USAGE: init.bat [-c|-u|-b|-h] [exe_path]"
+call "%HELPER%" printc "-c, --compile  Compiles the runtime and files"
+call "%HELPER%" printc "-b, --boot     Boots the game (uses 2nd arg if provided, otherwise hardcoded GAME_EXE)"
+call "%HELPER%" printc "-u, --update   Updates the project to the latest version"
+call "%HELPER%" printc "-h, --help     Shows this menu"
+call "%HELPER%" printc "In case no arg is provided, it will update, try to install and boot"
 exit /b 0
 
 :default_flow
-call "%HELPER%" info "No operation specified, running update, install check, and boot"
+call "%HELPER%" info "No operation specified, doing all"
 call :do_update
 if errorlevel 1 exit /b 1
 
 if exist "%INSTALL_MARKER%" (
-    call "%HELPER%" info "Installation marker found, skipping install"
+   call "%HELPER%" info "Skipping installation"
 ) else (
-    call "%HELPER%" info "Installation marker not found, installing"
-    call :do_install
-    if errorlevel 1 exit /b 1
+   call "%HELPER%" info "Installing"
+   call :do_compile
+   if errorlevel 1 exit /b 1
 )
 
 call :do_boot
@@ -74,8 +89,8 @@ exit /b %ERRORLEVEL%
 call :do_update
 exit /b %ERRORLEVEL%
 
-:install_cmd
-call :do_install
+:compile_cmd
+call :do_compile
 exit /b %ERRORLEVEL%
 
 :boot_cmd
@@ -83,45 +98,59 @@ call :do_boot
 exit /b %ERRORLEVEL%
 
 :do_update
-call "%HELPER%" info "Updating project from %ORIGIN%"
+call "%HELPER%" info "Updating the project"
 git remote set-url origin "%ORIGIN%" >nul 2>nul
 git pull origin
 if errorlevel 1 (
-    call "%HELPER%" error "git pull origin failed"
-    exit /b 1
+   call "%HELPER%" error "git pull origin failed"
+   exit /b 1
 )
 git submodule update --init --recursive
 if errorlevel 1 (
-    call "%HELPER%" error "git submodule update failed"
-    exit /b 1
+   call "%HELPER%" error "git submodule update failed"
+   exit /b 1
 )
-call "%HELPER%" success "Project updated"
+call "%HELPER%" success "Project Updated"
 exit /b 0
 
-:do_install
-call "%HELPER%" info "Installing submodules, D3D12 SDK, and building leonida.exe"
+:do_compile
+call "%HELPER%" printc "Compiling the runtime and files"
 git submodule update --init --recursive
 if errorlevel 1 (
-    call "%HELPER%" error "Submodule initialization failed"
-    exit /b 1
+   call "%HELPER%" error "git submodule update failed"
+   exit /b 1
 )
 
-if exist "%ROOT_DIR%\d3d12\Get-D3D12.cmd" (
-    pushd "%ROOT_DIR%\d3d12"
-    call Get-D3D12.cmd
-    if errorlevel 1 (
-        popd
-        call "%HELPER%" error "Get-D3D12.cmd failed"
-        exit /b 1
-    )
-    popd
+if exist "%ROOT_DIR%\tools\rpf9dump\rpf9dump.csproj" (
+   dotnet build "%ROOT_DIR%\tools\rpf9dump\rpf9dump.csproj" -c Release
+   if errorlevel 1 (
+      call "%HELPER%" error "dotnet build for rpf9dump failed"
+      exit /b 1
+   )
 )
 
-rustup target add x86_64-pc-windows-msvc >nul 2>nul
-cargo build --manifest-path "%ROOT_DIR%\d3d12\Cargo.toml" --release --locked --bin leonida
-if errorlevel 1 (
-    call "%HELPER%" error "Cargo release build for leonida failed"
-    exit /b 1
+if exist "%ROOT_DIR%\runtime\CMakeLists.txt" (
+   cmake -S "%ROOT_DIR%\runtime" -B "%ROOT_DIR%\runtime\build\windows" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+   if errorlevel 1 (
+      call "%HELPER%" error "cmake configure failed"
+      exit /b 1
+   )
+   cmake --build "%ROOT_DIR%\runtime\build\windows" --target gta6rt gta6rt_tls_host
+   if errorlevel 1 (
+      call "%HELPER%" error "cmake build for gta6rt failed"
+      exit /b 1
+   )
+)
+
+if exist "%ROOT_DIR%\make_game.py" (
+   if not exist "%WORK_DIR%" mkdir "%WORK_DIR%"
+   if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
+   python -I "%ROOT_DIR%\make_game.py" --game "%GAME_DIR%" --work "%WORK_DIR%" --out "%OUT_DIR%" --runtime-build "%ROOT_DIR%\runtime\build\windows"
+   python -I "%ROOT_DIR%\make_game.py" --game "%GAME_DIR%" --work "%WORK_DIR%" --out "%OUT_DIR%" --runtime-build "%ROOT_DIR%\runtime\build\windows" --with-extension
+)
+
+if exist "%ROOT_DIR%\tools\build_victory_extension.py" (
+   python -I "%ROOT_DIR%\tools\build_victory_extension.py" --out "%OUT_DIR%"
 )
 
 if not exist "%ROOT_DIR%\logs" mkdir "%ROOT_DIR%\logs"
@@ -130,25 +159,44 @@ call "%HELPER%" success "Install completed"
 exit /b 0
 
 :do_boot
-if "%GAME_EXE%"=="" (
-    call "%HELPER%" error "No exe path was provided. Pass it as the second argument: init.bat -b \"C:\path\to\game\""
-    exit /b 1
+if not "%ARG2%"=="" (
+   set "GAME_EXE=%ARG2%"
+) else (
+   call "%HELPER%" info "No exe path provided, using hardcoded one"
 )
 
-call "%HELPER%" info "Booting GTA VI on Windows using: %GAME_EXE%"
+if "%GAME_EXE%"=="" (
+   call "%HELPER%" error "The path to the executable is not valid, check again"
+   exit /b 1
+)
+
+if not exist "%GAME_EXE%\" (
+   if not exist "%GAME_EXE%" (
+      call "%HELPER%" error "The path to the executable is not valid, check again"
+      exit /b 1
+   )
+)
+
+call "%HELPER%" info "Booting GTA VI using: %GAME_EXE%"
+
+if exist "%OUT_DIR%\gta6rt.exe" (
+   "%OUT_DIR%\gta6rt.exe" "%GAME_EXE%"
+   exit /b %ERRORLEVEL%
+)
+
 if exist "%ROOT_DIR%\scripts\play-d3d12.ps1" (
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT_DIR%\scripts\play-d3d12.ps1" -GameDir "%GAME_EXE%"
-    exit /b %ERRORLEVEL%
+   powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT_DIR%\scripts\play-d3d12.ps1" -GameDir "%GAME_EXE%"
+   exit /b %ERRORLEVEL%
 )
 
 if exist "%ROOT_DIR%\Launcher.bat" (
-    call "%ROOT_DIR%\Launcher.bat" "%GAME_EXE%"
-    exit /b %ERRORLEVEL%
+   call "%ROOT_DIR%\Launcher.bat" "%GAME_EXE%"
+   exit /b %ERRORLEVEL%
 )
 
 if exist "%ROOT_DIR%\tools\leonida_launcher.py" (
-    python -I "%ROOT_DIR%\tools\leonida_launcher.py" "%GAME_EXE%"
-    exit /b %ERRORLEVEL%
+   python -I "%ROOT_DIR%\tools\leonida_launcher.py" "%GAME_EXE%"
+   exit /b %ERRORLEVEL%
 )
 
 call "%HELPER%" error "No launcher script found"
