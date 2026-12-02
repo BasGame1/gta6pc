@@ -70,6 +70,66 @@ def write_text_lf(path: str, text: str) -> None:
         f.write(text)
 
 
+COMPOSE_RS_REL = os.path.join("crates", "victory-gpu", "src", "compose.rs")
+
+
+def patch_staged_compose(stage: str) -> None:
+    """Use vs_5_0/ps_5_0 + D3D12SerializeRootSignature so Wine d3dcompiler_47 / vkd3d-proton compose planes."""
+    path = os.path.join(stage, COMPOSE_RS_REL)
+    if not os.path.isfile(path):
+        return
+    with open(path, "r", encoding="utf-8") as f:
+        src = f.read()
+    if "D3D12SerializeRootSignature" in src:
+        return
+    src = re.sub(r'(?m)^#define RS ".*"\r?\n', "", src)
+    src = re.sub(r'(?m)^\[RootSignature\(RS\)\]\r?\n', "", src)
+    src = src.replace('compile(s!("vs"), s!("vs_5_1"))', 'compile(s!("vs"), s!("vs_5_0"))')
+    src = src.replace('compile(s!("ps"), s!("ps_5_1"))', 'compile(s!("ps"), s!("ps_5_0"))')
+    rs_old = "let root: ID3D12RootSignature = device.CreateRootSignature(0, bytes(&vs))?;"
+    rs_new = """let range = D3D12_DESCRIPTOR_RANGE {
+            RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+            NumDescriptors: 2,
+            BaseShaderRegister: 0,
+            RegisterSpace: 0,
+            OffsetInDescriptorsFromTableStart: D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND,
+        };
+        let param = D3D12_ROOT_PARAMETER {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            Anonymous: D3D12_ROOT_PARAMETER_0 {
+                DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE {
+                    NumDescriptorRanges: 1,
+                    pDescriptorRanges: &range,
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        let sampler = D3D12_STATIC_SAMPLER_DESC {
+            Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+            AddressU: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+            AddressV: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+            AddressW: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+            MaxLOD: f32::MAX,
+            ShaderRegister: 0,
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+            ..Default::default()
+        };
+        let rs_desc = D3D12_ROOT_SIGNATURE_DESC {
+            NumParameters: 1,
+            pParameters: &param,
+            NumStaticSamplers: 1,
+            pStaticSamplers: &sampler,
+            Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
+        };
+        let mut rs_blob: Option<ID3DBlob> = None;
+        D3D12SerializeRootSignature(&rs_desc, D3D_ROOT_SIGNATURE_VERSION_1, &mut rs_blob, None)?;
+        let rs_blob = rs_blob.ok_or_else(windows::core::Error::empty)?;
+        let root: ID3D12RootSignature = device.CreateRootSignature(0, bytes(&rs_blob))?;"""
+    if rs_old in src:
+        src = src.replace(rs_old, rs_new, 1)
+    write_text_lf(path, src)
+
+
 def stage_crates(source: str, stage: str, clean: bool = False) -> None:
     src_cargo = os.path.join(source, "Cargo.toml")
     if not os.path.isfile(src_cargo):
@@ -84,29 +144,31 @@ def stage_crates(source: str, stage: str, clean: bool = False) -> None:
     if os.path.isfile(lock_src):
         shutil.copy2(lock_src, os.path.join(stage, "Cargo.lock"))
 
-    crates_src = os.path.join(source, "crates")
-    crates_dst = os.path.join(stage, "crates")
-    shutil.copytree(
-        crates_src,
-        crates_dst,
-        dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns("target", ".git"),
-    )
+    for sub in ("crates", "apps"):
+        sub_src = os.path.join(source, sub)
+        if os.path.isdir(sub_src):
+            shutil.copytree(
+                sub_src,
+                os.path.join(stage, sub),
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns("target", ".git"),
+            )
 
     with open(src_cargo, "r", encoding="utf-8") as f:
         cargo_toml = f.read()
     patched = re.sub(
         r"(?m)^members\s*=\s*\[[^\]]*\]",
-        'members = ["crates/*", "victory_ext"]',
+        'members = ["crates/*", "apps/*", "victory_ext"]',
         cargo_toml,
         count=1,
     )
     write_text_lf(os.path.join(stage, "Cargo.toml"), patched)
     write_text_lf(os.path.join(stage, "victory_ext", "Cargo.toml"), VICTORY_EXT_CARGO)
     write_text_lf(os.path.join(stage, "victory_ext", "src", "lib.rs"), VICTORY_EXT_LIB)
+    patch_staged_compose(stage)
 
 
-def build_extension(stage: str, target: str) -> str:
+def build_extension(stage: str, target: str) -> list[str]:
     cargo = shutil.which("cargo")
     if not cargo:
         raise SystemExit("error: cargo not found on PATH; install Rust via rustup first")
@@ -120,14 +182,23 @@ def build_extension(stage: str, target: str) -> str:
         os.path.join(stage, "Cargo.toml"),
         "-p",
         "victory_ext",
+        "-p",
+        "victory",
+        "--features",
+        "victory/diagnostics",
     ]
     res = subprocess.run(cmd)
     if res.returncode != 0:
         raise SystemExit(res.returncode)
-    dll = os.path.join(stage, "target", target, "release", "victory_ext.dll")
-    if not os.path.isfile(dll):
-        raise SystemExit(f"error: expected DLL not found at {dll}")
-    return dll
+    rel_dir = os.path.join(stage, "target", target, "release")
+    artifacts = [
+        os.path.join(rel_dir, "victory_ext.dll"),
+        os.path.join(rel_dir, "victory.exe"),
+    ]
+    for art in artifacts:
+        if not os.path.isfile(art):
+            raise SystemExit(f"error: expected artifact not found at {art}")
+    return artifacts
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -141,15 +212,17 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     stage_crates(os.path.abspath(args.source), os.path.abspath(args.stage), clean=args.clean)
-    dll = build_extension(os.path.abspath(args.stage), args.target)
+    artifacts = build_extension(os.path.abspath(args.stage), args.target)
     if args.out:
         out_dir = os.path.abspath(args.out)
         os.makedirs(out_dir, exist_ok=True)
-        dst = os.path.join(out_dir, "victory_ext.dll")
-        shutil.copy2(dll, dst)
-        print(f"victory_ext: copied {dst}")
+        for art in artifacts:
+            dst = os.path.join(out_dir, os.path.basename(art))
+            shutil.copy2(art, dst)
+            print(f"victory_ext: copied {dst}")
     else:
-        print(f"victory_ext: built {dll}")
+        for art in artifacts:
+            print(f"victory_ext: built {art}")
     return 0
 
 
