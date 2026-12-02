@@ -8,6 +8,10 @@ Source repository: <https://github.com/ProjectLeonida/mandy>
 
 - **Stream-pool `has_mapping` fallback on root-view probes (`runtime/shims/d3d12_vulkan_device.cpp`)**
   - *Idea origin:* `ProjectLeonida/mandy` (`9d41505a4`), preventing `resolve_pool_memory()` from zeroing out existing shorter stream-pool mappings when probed with `kRootViewBytes` (64 KiB) near the end of a committed block.
+- **Coalesced physical-page commit notifications (`runtime/shims/xmem.cpp`)**
+  - *Idea origin:* `ProjectLeonida/mandy` (`efc192990`), replacing full-space `title_memory_map::changed()` broadcasts in `commit_pages_locked()` with sorted, coalesced `[lo, hi)` mapped-VA notifications.
+- **Non-blocking large-module queue (`runtime/test/large_module_gate.h`, `runtime/test/vk_pipeline_check.cpp`)**
+  - *Idea origin:* `ProjectLeonida/mandy` (`#2088`, `6c6a8cd47`), returning unadmitted large modules to a queue so spare worker threads continue compiling smaller modules.
 
 ## 2. VIctory-Belobug-AMD (`GPL-3.0-or-later`)
 
