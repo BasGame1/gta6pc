@@ -3582,36 +3582,33 @@ struct DeviceState {
     // the same bytes instead of asking for a second mapping.
     // True when `va` is in a pool (out = its shader VA, or 0 when nothing could back the run). title_window_mutex
     // held.
-    bool resolve_pool_memory(std::uint64_t va, std::uint64_t bytes, std::uint64_t& out) {
+    bool resolve_pool_memory(std::uint64_t va, std::uint64_t bytes, std::uint64_t& out, bool has_mapping = false) {
         leonida::title_gpu_views::Range view{};
-        if (!leonida::title_gpu_views::view_at(static_cast<std::uintptr_t>(va),
-                                               static_cast<std::uintptr_t>(std::max<std::uint64_t>(bytes, 1)), view))
-            return false;
-        const std::uint64_t offset = va >= view.gpu && va - view.gpu < view.size ? va - view.gpu : va - view.cpu;
-        // Rule B: the CPU view where the host reads the frames, the GPU-only pages only when that view has none.
-        const std::uint64_t source = leonida::title_gpu_views::to_host_view(static_cast<std::uintptr_t>(va),
-                                                                           static_cast<std::uintptr_t>(
-                                                                               std::max<std::uint64_t>(bytes, 1)));
-        const std::uint64_t twin = leonida::title_gpu_views::other_view(static_cast<std::uintptr_t>(source));
-        const std::uint64_t twin_view = twin ? twin : source;  // the pair always has two addresses
-        if (!readable_page(source)) {
+        if (!leonida::title_gpu_views::view_at(static_cast<std::uintptr_t>(va), 1, view)) return false;
+        const std::uint64_t want = std::max<std::uint64_t>(bytes, 1);
+        const auto unbacked = [&] {
+            if (has_mapping) return false;
             out = 0;
             ++unbacked_requests;
             note_unbacked("stream pool", va, bytes);
             return true;
-        }
+        };
+        const std::uint64_t offset = va >= view.gpu && va - view.gpu < view.size ? va - view.gpu : va - view.cpu;
+        if (want > view.size - offset) return unbacked();
+        // Rule B: the CPU view where the host reads the frames, the GPU-only pages only when that view has none.
+        const std::uint64_t source = leonida::title_gpu_views::to_host_view(static_cast<std::uintptr_t>(va),
+                                                                           static_cast<std::uintptr_t>(want));
+        const std::uint64_t twin = leonida::title_gpu_views::other_view(static_cast<std::uintptr_t>(source));
+        const std::uint64_t twin_view = twin ? twin : source;  // the pair always has two addresses
+        if (!readable_page(source)) return unbacked();
         const std::uint64_t pool_end = (source >= view.gpu && source - view.gpu < view.size ? view.gpu : view.cpu) +
                                        view.size;
         const std::uint64_t run_end =
             readable_run_end(source & ~(kTitleWindowAlign - 1), std::min(pool_end, source + kPoolExtentMax));
         leonida::TitleWindowRange extent{};
         if (!leonida::title_pool_extent(source - offset, pool_end, source, run_end, kTitleWindowAlign, kPoolExtentMax,
-                                        extent)) {
-            out = 0;
-            ++unbacked_requests;
-            note_unbacked("stream pool", va, bytes);
-            return true;
-        }
+                                        extent))
+            return unbacked();
         const std::uint64_t twin_start = twin_view - (source - extent.start);  // the same pages in the other view
         auto& aliases = leonida::title_va_aliases();
         // A mapping that already holds the extent's start (a buffer made over these pages, or a window from another
@@ -3725,12 +3722,14 @@ struct DeviceState {
         }
         const std::uint64_t want = std::max<std::uint64_t>(bytes, 1);
         std::lock_guard lock(title_window_mutex);
-        if (const std::uint64_t made = aliases.shader_va(va); made != va) {  // another thread made it meanwhile
+        const std::uint64_t made = aliases.shader_va(va);
+        const bool has_mapping = made != va;
+        // A stream pool's address: one mapping for its readable run, shared by both of its views.
+        if (resolve_pool_memory(va, bytes, out, has_mapping)) return true;
+        if (has_mapping) {  // keep existing shorter mapping when a 64 KiB root-view probe exceeds pool bounds
             out = made;
             return true;
         }
-        // A stream pool's address: one mapping for its readable run, shared by both of its views.
-        if (resolve_pool_memory(va, bytes, out)) return true;
         if (readable_page(va)) {
             std::uint64_t lo = 0, hi = UINT64_MAX;
             aliases.gap(va, lo, hi);  // never over a slot-133 buffer's range or another window
