@@ -2649,8 +2649,40 @@ def build_pipeline_check(jobs: int) -> None:
                 "or VULKAN_SDK); the CMake output above says which is missing.")
 
 
+def build_mods(game: str, out: str, work: str) -> None:
+    """Build the mods/ MDK patcher for the host OS, patch amd_fidelityfx_loader_xbox.dll, and create <game>/mods/."""
+    mods_dir = os.path.join(ROOT, "mods")
+    if not os.path.isfile(os.path.join(mods_dir, "Makefile")):
+        fail(f"mods: submodule missing at {mods_dir}. Run: git submodule update --init --recursive")
+    target = "windows" if os.name == "nt" else "linux"
+    bin_name = "patcher.exe" if os.name == "nt" else "patcher"
+    if not os.path.isfile(os.path.join(mods_dir, "minhook", "src", "buffer.c")):
+        log("mods: initializing nested submodules (minhook)")
+        run(["git", "-C", mods_dir, "submodule", "update", "--init", "--recursive"])
+    log(f"mods: building {bin_name} ({target})")
+    run(["make", "-C", mods_dir, target])
+    built_bin = os.path.join(mods_dir, bin_name)
+    if not os.path.isfile(built_bin):
+        fail(f"mods: build did not produce {built_bin}")
+    mod_stage = os.path.join(os.path.abspath(work), "mod")
+    os.makedirs(mod_stage, exist_ok=True)
+    staged_bin = os.path.join(mod_stage, bin_name)
+    shutil.copy2(built_bin, staged_bin)
+    os.makedirs(out, exist_ok=True)
+    shutil.copy2(built_bin, os.path.join(out, bin_name))
+    game_mods = os.path.join(game, "mods")
+    os.makedirs(game_mods, exist_ok=True)
+    dll_path = os.path.join(game, "amd_fidelityfx_loader_xbox.dll")
+    orig_path = os.path.join(game, "amd_fidelityfx_loader_xbox_orig.dll")
+    if os.path.isfile(dll_path) and not os.path.isfile(orig_path):
+        log(f"mods: patching {dll_path}")
+        run([staged_bin, dll_path])
+    elif os.path.isfile(orig_path):
+        log(f"mods: {dll_path} already patched ({orig_path} exists)")
+
+
 def runtime(game: str, out: str, v: dict, runtime_build: str | None = None, jobs: int = 1,
-            *, work: str | None = None, with_extension: bool = False) -> None:
+            *, work: str | None = None, with_extension: bool = False, with_mod: bool = False) -> None:
     destinations = [*RUNTIME_FILES, "game_path.txt"]
     if work is not None:
         destinations.append("shader_path.txt")
@@ -2709,6 +2741,8 @@ def runtime(game: str, out: str, v: dict, runtime_build: str | None = None, jobs
         ext_stage = os.path.join(os.path.abspath(work), "ext") if work else os.path.join(ROOT, "gen", "ext")
         log("runtime: building Rust extension victory_ext.dll")
         py("build_victory_extension.py", "--stage", ext_stage, "--out", out)
+    if with_mod:
+        build_mods(game, out, work or os.path.join(ROOT, "gen"))
     if os.name != "nt":
         start = os.path.join(out, "gta6rt.sh")
         with open(start, "w", encoding="utf-8", newline="\n") as f:
@@ -3028,7 +3062,7 @@ def _invoke_stage(name: str, fn) -> None:
 def run_build_stages(stages: list, *, game: str, work: str, out: str, v: dict, wav: bool, jobs: int,
                      runtime_build: str | None, emulate: bool, keep_emulated: bool,
                      fallbacks: tuple[str, ...], overlap: bool = True,
-                     with_extension: bool = False) -> None:
+                     with_extension: bool = False, with_mod: bool = False) -> None:
     """Run build stages after check. With overlap=True (default), shaders/assets/runtime share the machine and
     pipelines starts once shaders (and a selected runtime rebuild) are ready. With overlap=False, stages run in order."""
     cpu_heavy = [s for s in ("shaders", "assets") if s in stages]
@@ -3044,7 +3078,7 @@ def run_build_stages(stages: list, *, game: str, work: str, out: str, v: dict, w
         assets(game, work, wav, jobs, dump_jobs=dump_jobs)
 
     def fn_runtime():
-        runtime(game, out, v, runtime_build, jobs, work=work, with_extension=with_extension)
+        runtime(game, out, v, runtime_build, jobs, work=work, with_extension=with_extension, with_mod=with_mod)
 
     def fn_pipelines():
         pipelines(work, out, jobs, runtime_build=runtime_build)
@@ -3213,6 +3247,9 @@ def main() -> int:
                          "and integrated GPUs (iGPUs)")
     ap.add_argument("--with-extension", action="store_true",
                     help="stage and compile victory_ext.dll from third_party/victory-belobug-amd next to gta6rt.exe")
+    ap.add_argument("--mod", action="store_true",
+                    help="build mods/ patcher for the host OS (make linux/windows), patch amd_fidelityfx_loader_xbox.dll, "
+                         "and create <game>/mods/")
     ap.add_argument("--no-tui", action="store_true",
                     help="plain console logs (default when stdout is not a TTY); skip the LEONIDA setup screen "
                          "and per-stage log view")
@@ -3358,12 +3395,14 @@ def main() -> int:
             tui_board.set_summary(f"build 0% · {', '.join(build_stages)}")
             run_build_stages(stages, game=game, work=work, out=out, v=v, wav=a.wav, jobs=a.jobs,
                              runtime_build=runtime_build, emulate=emulate, keep_emulated=keep_emulated,
-                             fallbacks=fallbacks, overlap=overlap, with_extension=a.with_extension)
+                             fallbacks=fallbacks, overlap=overlap, with_extension=a.with_extension,
+                             with_mod=a.mod)
             tui_board.set_summary(f"finished in {(time.time() - t0) / 60:.0f} min")
     else:
         run_build_stages(stages, game=game, work=work, out=out, v=v, wav=a.wav, jobs=a.jobs,
                          runtime_build=runtime_build, emulate=emulate, keep_emulated=keep_emulated,
-                         fallbacks=fallbacks, overlap=overlap, with_extension=a.with_extension)
+                         fallbacks=fallbacks, overlap=overlap, with_extension=a.with_extension,
+                         with_mod=a.mod)
     log(f"finished in {(time.time() - t0) / 60:.0f} min")
     return 0
 
