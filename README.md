@@ -46,20 +46,22 @@ Instead of emulating the entire Xbox Series console, `gta2pc` translates the gam
 
 **Requirements:** Windows 10/11 (x64) or 64-bit Linux (Wine/Proton) • Vulkan 1.3 GPU • ~400 GB free disk space • Unpacked Xbox Series `1.0.2.1` directory (`MicrosoftGame.Config` + `.rpf` files).
 
+- **Linux / macOS:**
+
 ```bash
-git clone --recursive https://github.com/BasGame1/gta6pc.git
-cd gta2pc
+curl -s https://raw.githubusercontent.com/BasGame1/gta6pc/refs/heads/main/scripts/install-linux.sh | bash 
 ```
 
-- **Windows:** Run `Build.bat`
-- **Linux / macOS:** Run `./Build.sh` (see [docs/linux.md](docs/linux.md) for required packages)
+- **Windows:**
+```
+curl -fsSL https://raw.githubusercontent.com/BasGame1/gta6pc/refs/heads/main/scripts/install-windows.bat -o "%TEMP%\install.bat" && call "%TEMP%\install.bat"
+```
 
 <details>
 <summary><b>Build & Fork Notes</b></summary>
 <br>
 
 - **Submodules:** Always clone with `--recursive` so `third_party/rpf9-explorer` is fetched; GitHub's "Download ZIP" omits submodules.
-- **Output Path:** The builder auto-detects your local game folder across standard user directories/drive roots and outputs the compiled runtime to `Documents\Leonida`.
 - **Upstream Lineage:** `gta2pc` builds upon [NotRexed's Leonida](https://github.com/ItsNotRexed/Leonida) and [ubiquitarianism's Leonida Continued](https://github.com/ubiquitarianism/leonida), focusing on Linux/Proton execution and build reliability.
 
 </details>
