@@ -7,3 +7,6 @@
 [submodule "mods"]
 	path = mods
 	url = https://github.com/BasGame1/gta6mod.git
+[submodule "third_party/victory-xmem"]
+	path = third_party/victory-xmem
+	url = https://github.com/lobomfz/VIctory-xmem.git
