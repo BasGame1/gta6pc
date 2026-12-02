@@ -447,6 +447,22 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
     if (init || run) rt::cpu_emu::install();
+    if (run) {
+        wchar_t self_path[MAX_PATH]{};
+        const DWORD n = GetModuleFileNameW(nullptr, self_path, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) {
+            const auto ext_path = std::filesystem::path(self_path).parent_path() / L"victory_ext.dll";
+            if (HMODULE ext = LoadLibraryW(ext_path.c_str())) {
+                using AbiFn = uint32_t (*)();
+                using NameFn = const char* (*)();
+                auto* abi_fn = reinterpret_cast<AbiFn>(GetProcAddress(ext, "victory_ext_abi_version"));
+                auto* name_fn = reinterpret_cast<NameFn>(GetProcAddress(ext, "victory_ext_name"));
+                const uint32_t abi = abi_fn ? abi_fn() : 0;
+                const char* name = name_fn ? name_fn() : "unknown";
+                std::fprintf(stderr, "[rt] ext: loaded victory_ext.dll (%s, abi v%u)\n", name ? name : "unknown", abi);
+            }
+        }
+    }
     // The console folders are fixed once, as absolute paths. A bare image name (`gta6rt --run game.exe` from the
     // game folder) has an empty parent path, which left GAME: with no root; and a relative --game-dir or --overlay
     // would follow the title's later SetCurrentDirectory. If absolute() fails the path stays as given.
