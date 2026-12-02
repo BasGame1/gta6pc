@@ -4,3 +4,6 @@
 [submodule "third_party/victory-belobug-amd"]
 	path = third_party/victory-belobug-amd
 	url = https://github.com/JIFO0/VIctory-Belobug-AMD
+[submodule "mods"]
+	path = mods
+	url = https://github.com/BasGame1/gta6mod.git
