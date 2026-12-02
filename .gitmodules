@@ -1,3 +1,6 @@
 [submodule "third_party/rpf9-explorer"]
 	path = third_party/rpf9-explorer
 	url = https://github.com/breadbbbb/rpf9-explorer
+[submodule "third_party/victory-belobug-amd"]
+	path = third_party/victory-belobug-amd
+	url = https://github.com/JIFO0/VIctory-Belobug-AMD
