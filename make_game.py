@@ -2604,7 +2604,16 @@ if [ "$#" -eq 1 ] && {{ [ "$1" = --dry-run ] || [ "$1" = --init ] || [ "$1" = --
         export __GLX_VENDOR_LIBRARY_NAME="${{__GLX_VENDOR_LIBRARY_NAME:-nvidia}}"
         export __VK_LAYER_NV_optimus="${{__VK_LAYER_NV_optimus:-NVIDIA_only}}"
     fi
-    export LEONIDA_D3D12="${{LEONIDA_D3D12:-vulkan}}"
+    if [ -f "$here/victory_ext.dll" ] && [ "${{LEONIDA_D3D12:-victory}}" = "victory" ]; then
+        export LEONIDA_D3D12="victory"
+        export LEONIDA_BVH_BUILDER="${{LEONIDA_BVH_BUILDER:-console}}"
+        export LEONIDA_KBM_GTA="${{LEONIDA_KBM_GTA:-1}}"
+        export VICTORY_FPS="${{VICTORY_FPS:-240}}"
+        export VICTORY_CACHE_DIR="${{VICTORY_CACHE_DIR:-Z:$here/victory_cache}}"
+        export WINEDLLOVERRIDES="${{WINEDLLOVERRIDES:-d3d12,d3d12core,dxgi=n}}"
+    else
+        export LEONIDA_D3D12="${{LEONIDA_D3D12:-vulkan}}"
+    fi
     set -- "$1" "./$image" --overlay "Z:$here/overlay"
 fi
 exec "${{WINE:-wine}}" "$here/gta6rt.exe" "$@"
