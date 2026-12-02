@@ -12,7 +12,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_SOURCE = os.path.join(ROOT, "third_party", "victory-belobug-amd")
-DEFAULT_STAGE = os.path.join(ROOT, "runtime", "build", "ext")
+DEFAULT_STAGE = os.path.join(ROOT, "gen", "ext")
+DEFAULT_OUT = os.path.join(ROOT, "out")
 
 VICTORY_EXT_CARGO = """\
 [package]
@@ -133,8 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     default_target = "x86_64-pc-windows-msvc" if os.name == "nt" else "x86_64-pc-windows-gnu"
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--source", default=DEFAULT_SOURCE, help="Path to victory-belobug-amd submodule")
-    ap.add_argument("--stage", default=DEFAULT_STAGE, help="Staging workspace directory (gitignored)")
-    ap.add_argument("--out", help="Optional output folder where victory_ext.dll is copied next to gta6rt.exe")
+    ap.add_argument("--stage", default=DEFAULT_STAGE, help="Staging workspace directory (default: gen/ext)")
+    ap.add_argument("--out", default=DEFAULT_OUT, help="Output folder where victory_ext.dll is copied (default: out/)")
     ap.add_argument("--target", default=default_target, help=f"Rust target triple (default: {default_target})")
     ap.add_argument("--clean", action="store_true", help="Remove staging directory before copying")
     args = ap.parse_args(argv)

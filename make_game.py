@@ -768,11 +768,8 @@ def icloud_documents() -> bool:
 
 
 def default_out() -> str:
-    """Documents/Leonida, except on a Mac whose Documents iCloud syncs: the port and its work folder (hundreds of
-    GB made from the game) must stay on this computer, so they go to ~/Leonida there."""
-    if icloud_documents():
-        return os.path.join(os.path.expanduser("~"), "Leonida")
-    return os.path.join(os.path.expanduser("~"), "Documents", "Leonida")
+    """Default final output directory (<repo>/out)."""
+    return os.path.join(ROOT, "out")
 
 
 def icloud_default_notes() -> list:
@@ -2709,7 +2706,7 @@ def runtime(game: str, out: str, v: dict, runtime_build: str | None = None, jobs
                 os.unlink(pending.name)
     start = os.path.join(out, "gta6rt.exe")
     if with_extension:
-        ext_stage = os.path.join(os.path.abspath(work), "ext") if work else os.path.join(ROOT, "runtime", "build", "ext")
+        ext_stage = os.path.join(os.path.abspath(work), "ext") if work else os.path.join(ROOT, "gen", "ext")
         log("runtime: building Rust extension victory_ext.dll")
         py("build_victory_extension.py", "--stage", ext_stage, "--out", out)
     if os.name != "nt":
@@ -3155,9 +3152,8 @@ def main() -> int:
     ap.add_argument("--game", type=nonempty_path, help="your package folder (found automatically if left out; a share path "
                                     "\\\\server\\share\\... goes here)")
     ap.add_argument("--pick", action="store_true", help="choose your package folder in a folder dialog")
-    ap.add_argument("--out", type=nonempty_path, help="folder for the finished port (default Documents/Leonida; ~/Leonida on a Mac "
-                                  "whose Documents iCloud syncs)")
-    ap.add_argument("--work", type=nonempty_path, help="folder for intermediate files (hundreds of GB; default <out>/work)")
+    ap.add_argument("--out", type=nonempty_path, help="folder for final compiled outputs (default out/)")
+    ap.add_argument("--work", type=nonempty_path, help="folder for intermediate/generated build files (default gen/)")
     ap.add_argument("--stages", help="comma list from: " + ",".join(STAGES))
     ap.add_argument("--check", action="store_true", help="only check the game files")
     ap.add_argument("--skip-check", action="store_true",
@@ -3254,7 +3250,7 @@ def main() -> int:
         return 0
     game = os.path.abspath(a.game or (pick_game() if a.pick else choose_game()))
     out = os.path.abspath(a.out or default_out())
-    work = os.path.abspath(a.work or os.path.join(out, "work"))
+    work = os.path.abspath(a.work or os.path.join(ROOT, "gen"))
     require_folder("--out", out)
     require_folder("--work", work)
     a.jobs = leonida_tui.clamp_jobs(a.jobs)
