@@ -60,6 +60,9 @@ public:
 
 private:
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+        if (message == WM_ERASEBKGND) {
+            return 1;
+        }
         if (message == WM_DESTROY) {
             PostQuitMessage(0);
             return 0;
