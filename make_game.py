@@ -2653,7 +2653,7 @@ def build_pipeline_check(jobs: int) -> None:
 
 
 def runtime(game: str, out: str, v: dict, runtime_build: str | None = None, jobs: int = 1,
-            *, work: str | None = None) -> None:
+            *, work: str | None = None, with_extension: bool = False) -> None:
     destinations = [*RUNTIME_FILES, "game_path.txt"]
     if work is not None:
         destinations.append("shader_path.txt")
@@ -2708,6 +2708,10 @@ def runtime(game: str, out: str, v: dict, runtime_build: str | None = None, jobs
             if os.path.exists(pending.name):
                 os.unlink(pending.name)
     start = os.path.join(out, "gta6rt.exe")
+    if with_extension:
+        ext_stage = os.path.join(os.path.abspath(work), "ext") if work else os.path.join(ROOT, "runtime", "build", "ext")
+        log("runtime: building Rust extension victory_ext.dll")
+        py("build_victory_extension.py", "--stage", ext_stage, "--out", out)
     if os.name != "nt":
         start = os.path.join(out, "gta6rt.sh")
         with open(start, "w", encoding="utf-8", newline="\n") as f:
@@ -3026,7 +3030,8 @@ def _invoke_stage(name: str, fn) -> None:
 
 def run_build_stages(stages: list, *, game: str, work: str, out: str, v: dict, wav: bool, jobs: int,
                      runtime_build: str | None, emulate: bool, keep_emulated: bool,
-                     fallbacks: tuple[str, ...], overlap: bool = True) -> None:
+                     fallbacks: tuple[str, ...], overlap: bool = True,
+                     with_extension: bool = False) -> None:
     """Run build stages after check. With overlap=True (default), shaders/assets/runtime share the machine and
     pipelines starts once shaders (and a selected runtime rebuild) are ready. With overlap=False, stages run in order."""
     cpu_heavy = [s for s in ("shaders", "assets") if s in stages]
@@ -3042,7 +3047,7 @@ def run_build_stages(stages: list, *, game: str, work: str, out: str, v: dict, w
         assets(game, work, wav, jobs, dump_jobs=dump_jobs)
 
     def fn_runtime():
-        runtime(game, out, v, runtime_build, jobs, work=work)
+        runtime(game, out, v, runtime_build, jobs, work=work, with_extension=with_extension)
 
     def fn_pipelines():
         pipelines(work, out, jobs, runtime_build=runtime_build)
@@ -3210,6 +3215,8 @@ def main() -> int:
                          "--pc-tail-ubo, --bary-fallback, --f16-interp-fallback, --texel-offset-fallback, "
                          "--no-float-controls) for universal compatibility across all NVIDIA, AMD, Intel, "
                          "and integrated GPUs (iGPUs)")
+    ap.add_argument("--with-extension", action="store_true",
+                    help="stage and compile victory_ext.dll from third_party/victory-belobug-amd next to gta6rt.exe")
     ap.add_argument("--no-tui", action="store_true",
                     help="plain console logs (default when stdout is not a TTY); skip the LEONIDA setup screen "
                          "and per-stage log view")
@@ -3355,12 +3362,12 @@ def main() -> int:
             tui_board.set_summary(f"build 0% · {', '.join(build_stages)}")
             run_build_stages(stages, game=game, work=work, out=out, v=v, wav=a.wav, jobs=a.jobs,
                              runtime_build=runtime_build, emulate=emulate, keep_emulated=keep_emulated,
-                             fallbacks=fallbacks, overlap=overlap)
+                             fallbacks=fallbacks, overlap=overlap, with_extension=a.with_extension)
             tui_board.set_summary(f"finished in {(time.time() - t0) / 60:.0f} min")
     else:
         run_build_stages(stages, game=game, work=work, out=out, v=v, wav=a.wav, jobs=a.jobs,
                          runtime_build=runtime_build, emulate=emulate, keep_emulated=keep_emulated,
-                         fallbacks=fallbacks, overlap=overlap)
+                         fallbacks=fallbacks, overlap=overlap, with_extension=a.with_extension)
     log(f"finished in {(time.time() - t0) / 60:.0f} min")
     return 0
 
