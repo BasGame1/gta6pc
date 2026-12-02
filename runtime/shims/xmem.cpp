@@ -2952,6 +2952,29 @@ static bool commit_pages_locked(const uint64_t* page_array, size_t count) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return false;
     }
+    leonida::host_heap::vector<uintptr_t> notify_vas;
+    struct NotifyCommitRuns {
+        leonida::host_heap::vector<uintptr_t>& vas;
+        ~NotifyCommitRuns() {
+            if (vas.empty()) return;
+            std::sort(vas.begin(), vas.end());
+            vas.erase(std::unique(vas.begin(), vas.end()), vas.end());
+            uintptr_t lo = vas[0];
+            uintptr_t hi = lo + kPhysicalPageSize;
+            for (size_t i = 1; i < vas.size(); ++i) {
+                if (vas[i] == hi) {
+                    hi += kPhysicalPageSize;
+                } else {
+                    leonida::geometry_writes::notify(lo, hi, leonida::geometry_writes::Event::mapping);
+                    leonida::title_memory_map::changed(lo, hi);
+                    lo = vas[i];
+                    hi = lo + kPhysicalPageSize;
+                }
+            }
+            leonida::geometry_writes::notify(lo, hi, leonida::geometry_writes::Event::mapping);
+            leonida::title_memory_map::changed(lo, hi);
+        }
+    } notify_guard{notify_vas};
     size_t first = 0;
     while (first < count) {
         const auto it = g_pages.find(page_array[first]);
@@ -2973,9 +2996,13 @@ static bool commit_pages_locked(const uint64_t* page_array, size_t count) {
             ++last;
         }
         void* const backing = static_cast<uint8_t*>(it->second.section->scratch) + it->second.offset;
-        if (!it->second.section->file_backed && !VirtualAlloc(backing, (last - first) * kPhysicalPageSize, MEM_COMMIT, PAGE_READWRITE)) return false;
-        // Committing the scratch backing affects every title alias. Their addresses are unknown here.
-        leonida::title_memory_map::changed();
+        if (!it->second.section->file_backed) {
+            if (!VirtualAlloc(backing, (last - first) * kPhysicalPageSize, MEM_COMMIT, PAGE_READWRITE)) return false;
+            for (size_t k = first; k < last; ++k) {
+                if (const auto mapped = g_page_addresses.find(page_array[k]); mapped != g_page_addresses.end())
+                    for (const uintptr_t va : mapped->second) notify_vas.push_back(va);
+            }
+        }
         first = last;
     }
     return true;
