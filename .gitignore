@@ -51,6 +51,7 @@ prs/
 file_check/target/
 out/
 gen/
+dist/
 
 # Logs
 logs/
