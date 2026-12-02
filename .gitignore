@@ -49,6 +49,8 @@ __pycache__/
 # Ignore build folders
 prs/
 file_check/target/
+out/
+gen/
 
 # Logs
 logs/
