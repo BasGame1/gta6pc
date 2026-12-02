@@ -2598,7 +2598,13 @@ if [ "$#" -eq 1 ] && {{ [ "$1" = --dry-run ] || [ "$1" = --init ] || [ "$1" = --
         exit 1
     fi
     # Wine maps the Unix filesystem root to Z:. The game reads from its package and writes to the port's overlay.
-{moved_catalog}    export LEONIDA_D3D12="${{LEONIDA_D3D12:-vulkan}}"
+{moved_catalog}    mkdir -p "$here/overlay"
+    if [ -e /dev/nvidia0 ]; then
+        export __NV_PRIME_RENDER_OFFLOAD="${{__NV_PRIME_RENDER_OFFLOAD:-1}}"
+        export __GLX_VENDOR_LIBRARY_NAME="${{__GLX_VENDOR_LIBRARY_NAME:-nvidia}}"
+        export __VK_LAYER_NV_optimus="${{__VK_LAYER_NV_optimus:-NVIDIA_only}}"
+    fi
+    export LEONIDA_D3D12="${{LEONIDA_D3D12:-vulkan}}"
     set -- "$1" "./$image" --overlay "Z:$here/overlay"
 fi
 exec "${{WINE:-wine}}" "$here/gta6rt.exe" "$@"
