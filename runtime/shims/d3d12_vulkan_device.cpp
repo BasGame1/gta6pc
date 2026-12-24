@@ -9,6 +9,9 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #endif
 #include "../src/vulkan_graphics_shader_modules.h"
+#if defined(LEONIDA_HAS_AMD_COMPAT) && LEONIDA_HAS_AMD_COMPAT
+#include "amd_compat.h"
+#endif
 #include "d3d12_com.h"
 #include "d3d12_compile_exit.h"
 #include "d3d12_pipeline_compile.h"
@@ -22777,7 +22780,29 @@ HRESULT create_vulkan_device_standalone(REFIID riid, void** out, QueueTestSettin
     info.memory_budget = has_device_extension(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     if (info.memory_budget) device_extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     leonida::DeviceFaultFeatures fault_features;
-    const bool aftermath = leonida::aftermath::enable();  // already on, before the instance: see above
+    bool skip_nvidia_workarounds = false;
+#if defined(LEONIDA_HAS_AMD_COMPAT) && LEONIDA_HAS_AMD_COMPAT
+    skip_nvidia_workarounds = leonida::amd::should_skip_nvidia_workarounds(chosen.vendorID);
+    if (leonida::amd::is_amd_vendor(chosen.vendorID)) {
+        std::size_t amd_ext_count = 0;
+        const char* const* amd_exts = leonida::amd::preferred_amd_extensions(&amd_ext_count);
+        for (std::size_t i = 0; i < amd_ext_count; ++i) {
+            if (!amd_exts[i] || !has_device_extension(amd_exts[i])) continue;
+            bool already = false;
+            for (const char* existing : device_extensions) {
+                if (existing && std::strcmp(existing, amd_exts[i]) == 0) {
+                    already = true;
+                    break;
+                }
+            }
+            if (!already) device_extensions.push_back(amd_exts[i]);
+        }
+        std::fprintf(stderr, "[rt] amd-compat: active (pengvin=%d, patches=%zu, exts=%zu)\n",
+                     leonida::amd::has_pengvin_amd_patches() ? 1 : 0, leonida::amd::copied_patch_count(),
+                     amd_ext_count);
+    }
+#endif
+    const bool aftermath = !skip_nvidia_workarounds && leonida::aftermath::enable();  // already on, before the instance: see above
     char device_fault[2]{};
     // LEONIDA_DEVICE_FAULT=1: fault info, checkpoints and NVIDIA's diagnostics config. =2: fault info and checkpoints
     // only — the diagnostics config compiles pipelines with debug info under other cache keys, so =2 keeps the warmed
@@ -22785,7 +22810,7 @@ HRESULT create_vulkan_device_standalone(REFIID riid, void** out, QueueTestSettin
     if (GetEnvironmentVariableA("LEONIDA_DEVICE_FAULT", device_fault, sizeof(device_fault)) == 1 &&
         (device_fault[0] == '1' || device_fault[0] == '2')) {
         info.device_fault_diagnostics = true;
-        const bool with_config = device_fault[0] == '1';
+        const bool with_config = !skip_nvidia_workarounds && (device_fault[0] == '1');
         // LEONIDA_DEVICE_MARKERS=1: also VK_AMD_buffer_marker, for the AMD breadcrumbs (vulkan_device_markers.h).
         const auto fault = fault_features.enable(info.physical, vkGetPhysicalDeviceFeatures2, extensions,
                                                  device_extensions, device_info,
