@@ -49,9 +49,24 @@ mark_installed() {
    touch "$ROOT_DIR/logs/installed"
 }
 
+check_deps() {
+   local missing=()
+   local cmd
+   for cmd in git python3 cmake ninja clang-cl lld-link dotnet; do
+      if ! command -v "$cmd" >/dev/null 2>&1; then
+         missing+=("$cmd")
+      fi
+   done
+   if (( ${#missing[@]} > 0 )); then
+      error "Missing required tools: ${missing[*]}"
+      exit 1
+   fi
+}
+
 compile_rt() {
    local game_dir="${1:-$GAME_DIR}"
    printc "Compiling the runtime and files"
+   check_deps
    git submodule update --init --recursive
    cmake -S runtime -B runtime/build/linux -G Ninja -DLEONIDA_VULKAN_HEADERS_FETCH=ON
    cmake --build runtime/build/linux --target vk_pipeline_check -j"$(nproc)"

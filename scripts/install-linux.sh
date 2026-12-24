@@ -229,8 +229,18 @@ install_distro_deps() {
 }
 
 check_deps() {
-   if ! command -v python3 >/dev/null 2>&1; then
-      error "python3 not found after package installation."
+   local missing=()
+   local cmd
+   for cmd in git curl python3 cmake ninja clang lld dotnet; do
+      if ! command -v "$cmd" >/dev/null 2>&1; then
+         missing+=("$cmd")
+      fi
+   done
+   if ! command -v wine >/dev/null 2>&1 && ! command -v wine64 >/dev/null 2>&1; then
+      missing+=("wine")
+   fi
+   if (( ${#missing[@]} > 0 )); then
+      error "Missing required tools after package installation: ${missing[*]}"
       exit 255
    fi
 
@@ -243,11 +253,7 @@ check_deps() {
       error "Python version is $py_ver; expected 3.12 or newer."
       exit 255
    fi
-
-   if ! command -v cmake >/dev/null 2>&1; then
-      error "cmake not found after package installation."
-      exit 255
-   fi
+   success "All required dependencies found (Python $py_ver)."
 }
 
 installation() {

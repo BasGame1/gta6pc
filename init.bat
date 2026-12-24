@@ -115,6 +115,13 @@ exit /b 0
 
 :do_compile
 call "%HELPER%" printc "Compiling the runtime and files"
+for %%T in (git python cmake ninja dotnet) do (
+   where %%T >nul 2>nul
+   if errorlevel 1 (
+      call "%HELPER%" error "Missing required tool: %%T"
+      exit /b 1
+   )
+)
 git submodule update --init --recursive
 if errorlevel 1 (
    call "%HELPER%" error "git submodule update failed"

@@ -30,11 +30,14 @@ winget install --id Rustlang.Rustup -e --accept-source-agreements --accept-packa
 
 set "PATH=%ProgramFiles%\Git\cmd;%ProgramFiles%\CMake\bin;%ProgramFiles%\LLVM\bin;%USERPROFILE%\.cargo\bin;%PATH%"
 
-where python >nul 2>nul
-if errorlevel 1 (
-   call :log error "python not found in PATH."
-   exit /b 255
+for %%T in (git python cmake ninja clang dotnet rustup) do (
+   where %%T >nul 2>nul
+   if errorlevel 1 (
+      call :log error "Missing required tool in PATH: %%T"
+      exit /b 255
+   )
 )
+call :log success "All required dependencies found."
 
 call :log info "Installing Python packages pip, numpy, and pillow..."
 python -m pip install --upgrade pip numpy pillow
