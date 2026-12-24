@@ -47,6 +47,9 @@ Instead of emulating the entire Xbox Series console, `gta2pc` translates the gam
 
 **Requirements:** Windows 10/11 (x64) or 64-bit Linux (Wine/Proton) • Vulkan 1.3 GPU • ~400 GB free disk space • Unpacked Xbox Series `1.0.2.1` directory (`MicrosoftGame.Config` + `.rpf` files).
 
+> [!TIP]
+> for precompiled versions (install and run) check github releases, however it is always recommended to build from source with those commands below to get the latest patches
+
 - **Linux / macOS:**
 
 ```bash
