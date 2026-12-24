@@ -31,12 +31,13 @@ Instead of emulating the entire Xbox Series console, `gta2pc` translates the gam
 
 ### Current Progress
 
-**Playability:** Boots through intro cinematics, initial setup menus, and story loading screen on Windows and Linux/Proton; stops before 3D world rendering.
+**Playability:** World generation and playable Prologue verified on Linux (NVIDIA RTX 5060 Laptop GPU, driver `620.85.02`, Wine 11.23) via the `vodka`/`vkd3d-proton` path (`16.6–30.3 fps`, stick camera input working, 0 crashes over 600 s). Native `gta6rt` D3D12→Vulkan runtime includes the `VK_EXT_memory_budget` VRAM-to-sysmem fallback.
 
 - ✅ **Boot & Menu Flow:** Intro videos and story-mode loading screen verified ([Linux/Proton report](docs/linux_proton.md))
+- ✅ **World Generation & Prologue:** Exterior motel cutscene, prison yard credits, `PROLOGUE`, and interactive gameplay verified (`16.6` median / `25.7` max fps at `2,417–5,671 draws/frame`; `25.2–30.3 fps` interior; [Linux/Proton report](docs/linux_proton.md#nvidia-620x--wine-vram-budget-fallback-2026-12-24))
 - ✅ **Shader Compilation:** **26,503 / 26,503** RDNA2 shaders converted to SPIR-V (`spirv-val` clean)
 - ✅ **Asset Extraction:** **382,781** OBJ meshes, BC1–BC7 DDS textures, and **1,589** radio/AWC entries unpacked
-- ⚠️ **Graphics & World Frame:** Core D3D12→Vulkan proxy and GPU BVH4 builder working; 3D world rendering in progress
+- ⚠️ **Native `gta6rt` World Frame:** Core D3D12→Vulkan proxy, GPU BVH4 builder, and VRAM-budget fallback in place; full native `gta6rt` world frame verification ongoing
 
 *(See [docs/architecture.md](docs/architecture.md) for full subsystem breakdowns and GPU compatibility tables.)*
 

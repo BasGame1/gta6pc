@@ -1,11 +1,12 @@
 ## Project status
 
-**Early. The game does not boot yet.** Everything that can be done without the game's executable is in place, so
-work on booting can start as soon as one is available to a developer.
+**World generation and playable Prologue verified on Linux (NVIDIA RTX 5060, `620.85.02`, Wine 11.23) via the
+`vodka`/`vkd3d-proton` path (`16.6–30.3 fps`, stick camera input working, 0 crashes over 600 s).** Native `gta6rt`
+D3D12→Vulkan runtime includes the `VK_EXT_memory_budget` VRAM-to-sysmem fallback and continues active development.
 
 | What | Status |
 |---|---|
-| Booting, story mode, anything playable | ❌ No |
+| Booting, story mode, anything playable | ✅ **World gen & playable Prologue** via `vodka`/`vkd3d-proton` on Linux RTX 5060 ([notes](linux_proton.md#nvidia-620x--wine-vram-budget-fallback-2026-12-24)); native `gta6rt` in progress |
 | Finding and checking your copy (Xbox Series 1.0.2.1) | ✅ Works |
 | Shaders: carve, unpack native RDNA2 code, disassemble | ✅ All 26,503 |
 | Shaders: RDNA2 → SPIR-V translation | ✅ **26,503 / 26,503 translated**: 2,236 VS, 12,101 PS, 2,689 CS, 9,282 mesh, 195 geometry, with a per-shader metadata index for pipeline creation. The LLVM 23.1.5 Linux rerun at `c432cdc` and the LLVM 23.1.3 Windows rerun at `43d0015` both translated all 26,503 ([Linux](https://github.com/ItsNotRexed/Leonida/issues/644#issuecomment-7072972586), [Windows](https://github.com/ItsNotRexed/Leonida/issues/644#issuecomment-7074299915)). Translation and SPIR-V validation are separate steps; validation results are listed below. ⚠️ 23,841 are wave64: exact on 64-wide subgroups (AMD). On 32-wide subgroups (NVIDIA, Intel), compute and mesh shaders are exact with wave64 emulation (`--wave64-emulate`, on by default there); cross-half wave ops in vertex, pixel and geometry shaders are still approximate |
