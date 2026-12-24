@@ -143,14 +143,17 @@ if exist "%ROOT_DIR%\runtime\CMakeLists.txt" (
 )
 
 if exist "%ROOT_DIR%\make_game.py" (
-   if not exist "%WORK_DIR%" mkdir "%WORK_DIR%"
-   if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
-   python -I "%ROOT_DIR%\make_game.py" --game "%GAME_DIR%" --work "%WORK_DIR%" --out "%OUT_DIR%" --runtime-build "%ROOT_DIR%\runtime\build\windows"
-   python -I "%ROOT_DIR%\make_game.py" --game "%GAME_DIR%" --work "%WORK_DIR%" --out "%OUT_DIR%" --runtime-build "%ROOT_DIR%\runtime\build\windows" --with-extension
-)
-
-if exist "%ROOT_DIR%\tools\build_victory_extension.py" (
-   python -I "%ROOT_DIR%\tools\build_victory_extension.py" --out "%OUT_DIR%"
+   if not "%ARG2%"=="" set "GAME_DIR=%ARG2%"
+   if exist "%GAME_DIR%" (
+      if not exist "%WORK_DIR%" mkdir "%WORK_DIR%"
+      if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
+      python -I "%ROOT_DIR%\make_game.py" --game "%GAME_DIR%" --work "%WORK_DIR%" --out "%OUT_DIR%" --runtime-build "%ROOT_DIR%\runtime\build\windows" --with-extension
+      if exist "%ROOT_DIR%\tools\build_victory_extension.py" (
+         python -I "%ROOT_DIR%\tools\build_victory_extension.py" --out "%OUT_DIR%"
+      )
+   ) else (
+      call "%HELPER%" info "Game directory not found (%GAME_DIR%); skipping make_game.py."
+   )
 )
 
 if not exist "%ROOT_DIR%\logs" mkdir "%ROOT_DIR%\logs"

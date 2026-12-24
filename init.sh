@@ -4,8 +4,11 @@
 
 ROOT_DIR="$(pwd)"
 
-# !! Hardcode the path to your game executable here if you don't want to pass it as the 2nd argument
+# !! Hardcode the path to your game executable or folder here if you don't want to pass it as the 2nd argument
 EXE_PATH=''
+GAME_DIR="${GAME_DIR:-/path/to/GTA6.Xbox.v1.0.2.1}"
+WORK_DIR="${WORK_DIR:-$HOME/Downloads/work}"
+OUT_DIR="${OUT_DIR:-$WORK_DIR/out}"
 ORIGIN="https://github.com/BasGame1/gta6pc.git"
 NVD_ARGS="export DISPLAY=:0
 export WINEPREFIX="$HOME/.local/share/leonida-wine"
@@ -27,11 +30,11 @@ ARGS="$NVD_ARGS"
 
 help_menu() {
    printc "---HELP MENU---"
-   printc "USAGE: ./init.sh [-i|-u|-b|-h] [exe_path]"
-   printc "-c Compiles the runtime and files"
-   printc "-b Boots the game (uses 2nd arg if provided, otherwise hardcoded EXE_PATH)"
-   printc "-u Updates the project to the latest version"
-   printc "-h Shows this menu"
+   printc "USAGE: ./init.sh [-i|-c|-u|-b|-h] [exe_path]"
+   printc "-i, -c Compiles the runtime and files (install)"
+   printc "-b     Boots the game (uses 2nd arg if provided, otherwise hardcoded EXE_PATH)"
+   printc "-u     Updates the project to the latest version"
+   printc "-h     Shows this menu"
    printc "In case no arg is provided, it will update, try to install and boot"
    exit 0
 }
@@ -47,21 +50,27 @@ mark_installed() {
 }
 
 compile_rt() {
-  printc "Compiling the runtime and files"
-  cmake -S runtime -B runtime/build/linux -G Ninja -DLEONIDA_VULKAN_HEADERS_FETCH=ON
-  cmake --build runtime/build/linux --target vk_pipeline_check -j"$(nproc)"
-  dotnet build tools/rpf9dump/rpf9dump.csproj -c Release
-  cmake -S runtime -B runtime/build/windows -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link -DCMAKE_BUILD_TYPE=RelWithDebInfo -DXWIN_SDK="$HOME/.local/share/xwin-sdk"
-  cmake --build runtime/build/windows --target gta6rt gta6rt_tls_host -j"$(nproc)"
-  python3 -I make_game.py --game "/path/to/GTA6.Xbox.v1.0.2.1" --work "$HOME/Downloads/work" --out "$HOME/Downloads/work/out" --runtime-build runtime/build/windows
-  python3 -I make_game.py --game "/path/to/GTA6.Xbox.v1.0.2.1" --work "$HOME/Downloads/work" --out "$HOME/Downloads/work/out" --runtime-build runtime/build/windows --with-extension
-  python3 -I tools/build_victory_extension.py --out "$HOME/Downloads/work/out"
+   local game_dir="${1:-$GAME_DIR}"
+   printc "Compiling the runtime and files"
+   git submodule update --init --recursive
+   cmake -S runtime -B runtime/build/linux -G Ninja -DLEONIDA_VULKAN_HEADERS_FETCH=ON
+   cmake --build runtime/build/linux --target vk_pipeline_check -j"$(nproc)"
+   dotnet build tools/rpf9dump/rpf9dump.csproj -c Release
+   cmake -S runtime -B runtime/build/windows -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link -DCMAKE_BUILD_TYPE=RelWithDebInfo -DXWIN_SDK="$HOME/.local/share/xwin-sdk"
+   cmake --build runtime/build/windows --target gta6rt gta6rt_tls_host -j"$(nproc)"
+   if [ -d "$game_dir" ]; then
+      mkdir -p "$WORK_DIR" "$OUT_DIR"
+      python3 -I make_game.py --game "$game_dir" --work "$WORK_DIR" --out "$OUT_DIR" --runtime-build runtime/build/windows --with-extension
+      python3 -I tools/build_victory_extension.py --out "$OUT_DIR"
+   else
+      info "Game directory '$game_dir' not set/found; skipping make_game.py (set GAME_DIR or pass path to -i)."
+   fi
    mark_installed
    success "Install completed"
 }
 
 boot() {
-   if [ -n "$1" ]; then
+   if [ -n "${1:-}" ]; then
       EXE_PATH="$1"
    else
       info "No exe path provided, using hardcoded one"
@@ -70,8 +79,13 @@ boot() {
       error "The path to the executable is not valid, check again"
       exit 1
    fi
+   if [ ! -x "$OUT_DIR/gta6rt.sh" ]; then
+      error "Launcher '$OUT_DIR/gta6rt.sh' not found. Run ./init.sh -i <game_dir> first."
+      exit 1
+   fi
    info "Booting GTA VI using: $EXE_PATH"
-   eval "$ARGS \"$HOME/Downloads/work/out/gta6rt.sh\" \"$EXE_PATH\"" &
+   eval "$ARGS"
+   "$OUT_DIR/gta6rt.sh" "$EXE_PATH" &
 }
 
 update() {
@@ -83,16 +97,16 @@ update() {
 }
 
 get_args() {
-   if [ -n "$1" ]; then
+   if [ -n "${1:-}" ]; then
       case "$1" in
          h|help|-h|--help)
             help_menu
             ;;
-         c|compile|-c|--compile)
-            compile_rt
+         i|install|-i|--install|c|compile|-c|--compile)
+            compile_rt "${2:-}"
             ;;
          b|boot|-b|--boot)
-            boot $2
+            boot "${2:-}"
             ;;
          u|update|-u|--update)
             update
@@ -108,7 +122,7 @@ get_args() {
          info "Skipping installation"
       else
          info "Installing"
-         install
+         compile_rt
       fi
       boot
    fi
@@ -116,4 +130,4 @@ get_args() {
 
 #### Execution ####
 banner
-get_args "$1" "$2"
+get_args "${1:-}" "${2:-}"
