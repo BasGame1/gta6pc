@@ -52,10 +52,13 @@ if not errorlevel 1 (
 set /a "idx=1"
 :check_dir
 if exist "%ROOT_DIR%" (
+   if exist "%ROOT_DIR%\init.bat" if exist "%ROOT_DIR%\.git" goto :repo_ready
    set "ROOT_DIR=%BASE_DIR%_%idx%"
    set /a "idx+=1"
    goto :check_dir
 )
+
+:repo_ready
 
 if exist "%ROOT_DIR%\init.bat" if exist "%ROOT_DIR%\.git" (
    call :log info "Repo already exists at \"%ROOT_DIR%\""

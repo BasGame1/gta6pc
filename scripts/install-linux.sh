@@ -283,7 +283,8 @@ installation() {
       xwin --accept-license splat --output "$HOME/.local/share/xwin-sdk"
    fi
 
-   if [ -x "$ROOT_DIR/init.sh" ]; then
+   if [ -f "$ROOT_DIR/init.sh" ]; then
+      chmod +x "$ROOT_DIR/init.sh"
       (cd "$ROOT_DIR" && ./init.sh -i)
    fi
 
@@ -296,13 +297,25 @@ installation() {
    success "Project successfully cloned and prepared"
 
    local user_sel=""
-   read -r -p "Do you want to boot it now? [y/N] " -n 1 user_sel
-   printf '\n'
+   if [ -t 0 ]; then
+      read -r -p "Do you want to boot it now? [y/N] " -n 1 user_sel || true
+      printf '\n'
+   elif [ -r /dev/tty ]; then
+      read -r -p "Do you want to boot it now? [y/N] " -n 1 user_sel </dev/tty || true
+      printf '\n'
+   else
+      info "Non-interactive shell; skipping boot prompt."
+      exit 0
+   fi
 
    case "$user_sel" in
       y|Y)
          if [ -z "$EXE_PATH" ]; then
-            read -r -p "Introduce the path to the executable (or leave empty to search): " EXE_PATH
+            if [ -t 0 ]; then
+               read -r -p "Introduce the path to the executable (or leave empty to search): " EXE_PATH || true
+            elif [ -r /dev/tty ]; then
+               read -r -p "Introduce the path to the executable (or leave empty to search): " EXE_PATH </dev/tty || true
+            fi
          fi
          if [ -z "$EXE_PATH" ]; then
             info "Searching for game_scarlett_master.exe..."
