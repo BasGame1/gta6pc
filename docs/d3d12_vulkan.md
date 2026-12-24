@@ -1847,6 +1847,12 @@ The runtime allocates image keys from `0x100000000` (4 GiB) in 256-byte steps, a
   full they still get memory, from the next type `memory_type_order` lists, which is system memory. The first one
   that does is logged once (`[rt] d3d12: a N-byte allocation did not fit in device-local memory ...`, D3D-299,
   `leonida::spilled_to_host`), so a run on a 4 GB GPU shows that it spilled (#2375).
+  - Under tight VRAM on NVIDIA 620.x / Wine, calling `vkAllocateMemory` on an over-budget `DEVICE_LOCAL` heap can
+    SIGSEGV (`0xc0000005` in Unix call) instead of returning `VK_ERROR_OUT_OF_DEVICE_MEMORY`. When `VK_EXT_memory_budget`
+    is enabled and the candidate list in `allocate()` has both `DEVICE_LOCAL` and non-`DEVICE_LOCAL` types,
+    `leonida::skip_over_budget_device_local` (`runtime/src/vulkan_memory.h`, tested in `d3d12_state_map_test`)
+    pre-checks `heapUsage` + `size` against `heapBudget` (overflow-safe; ignored when `heapBudget == 0` or when no
+    non-`DEVICE_LOCAL` fallback exists) and skips straight to system memory, logging up to 8 skips.
 
 **Capacity.** The arena is sized by buffers, descriptor heaps and shader code, not by textures. The allocator
 tracks the high-water mark; start with a configurable capacity (for example 4 GiB for the loading/menu path) and

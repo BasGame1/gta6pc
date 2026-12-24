@@ -240,6 +240,29 @@ The rest of that run's environment came from a Linux/Proton report on an RTX 309
 some geometry is drawn in the wrong place; VRAM reached 18.3 of 22.3 GB; the run ended on a breakpoint in the title
 after 12 minutes.
 
+## NVIDIA 620.x / Wine VRAM-budget fallback (2026-12-24)
+
+On an NVIDIA GeForce RTX 5060 Laptop GPU (8 GiB, Linux `7.3.9-1-cachyos`, Wine 11.23):
+
+- **Driver mismatch check:** when `nvidia-utils` (`620.85.02`) is upgraded ahead of the running kernel module
+  (`620.70.06`), NVIDIA Vulkan fails with `VK_ERROR_INITIALIZATION_FAILED` (`-3`) and Vulkan silently falls back to
+  an integrated GPU if present. Check `cat /proc/driver/nvidia/version` against `vulkaninfo --summary`.
+- **Over-budget `vkAllocateMemory` crash:** when another process holds most of VRAM (`776 MiB` `DEVICE_LOCAL` budget
+  on `8151 MiB`), `vkAllocateMemory` under NVIDIA 620.x / Wine can raise `0xc0000005` in the Unix call instead of
+  returning `VK_ERROR_OUT_OF_DEVICE_MEMORY`. `leonida::skip_over_budget_device_local` (`runtime/src/vulkan_memory.h`,
+  wired into `d3d12_vulkan_device.cpp::allocate()`, tested in `d3d12_state_map_test`) pre-checks
+  `VK_EXT_memory_budget` and skips straight to a non-`DEVICE_LOCAL` candidate when one is available.
+- **Comparison note (`vkd3d-proton`):** disabling `VK_NV_raw_access_chains` on NVIDIA (`vendorID !=
+  VKD3D_VENDOR_ID_NVIDIA`) in `vkd3d-proton` (`libs/vkd3d/device.c`) eliminated `vkCreateComputePipelines`
+  `0xc0000005`/`0xc000001d` crashes caused by invalid loop-exit CFGs in `OpRawAccessChainNV`. This does not affect
+  `gta6rt`'s native Vulkan path directly, since `tools/rdna2spirv.py` emits SPIR-V without `vkd3d-proton`.
+- **Reference measurement (`vodka` fork, `vkd3d-proton` `f5210c1` with `VK_NV_raw_access_chains` disabled, Series S,
+  `--stream-budget 2000`, `7741–7753 MiB` free VRAM):** reached live interactive gameplay past the opening scenes with
+  zero crashes over 600 s (`21.0–27.0 fps` at `3,010–3,454 draws/frame` in the opening cutscene; `16.6` median /
+  `17.0` avg / `25.7` max fps at `2,417–5,671 draws/frame` in the first playable scene with stick camera input
+  confirmed; `25.2–30.3 fps` at `1,723–1,766 draws/frame` in the later interior view; `being made` drained from
+  `39,433` to `14,147`).
+
 ## Reporting a result
 
 Say the machine (OS, GPU and driver, RAM), the commit, the environment switches that differ from the defaults, and
