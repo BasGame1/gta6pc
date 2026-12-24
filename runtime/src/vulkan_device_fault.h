@@ -4,6 +4,9 @@
 
 #include "compile_gate_policy.h"
 #include "vulkan_device_markers.h"
+#if defined(LEONIDA_HAS_AMD_COMPAT) && LEONIDA_HAS_AMD_COMPAT
+#include "amd_compat.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -1575,9 +1578,13 @@ private:
                      fault.description, result == VK_INCOMPLETE ? " (partial report)" : "");
         for (std::size_t i = 0; i < counts.addressInfoCount; ++i) {
             const auto& address = addresses[i];
+            std::uint64_t reported = address.reportedAddress;
+#if defined(LEONIDA_HAS_AMD_COMPAT) && LEONIDA_HAS_AMD_COMPAT
+            reported = leonida::amd::normalize_radv_fault_address(reported);
+#endif
             std::fprintf(stderr, "[rt] device-fault: address[%zu] type=%d address=0x%" PRIx64
                                  " precision=%" PRIu64 "\n",
-                         i, int(address.addressType), address.reportedAddress, address.addressPrecision);
+                         i, int(address.addressType), reported, address.addressPrecision);
         }
         for (std::size_t i = 0; i < counts.vendorInfoCount; ++i) {
             const auto& vendor = vendors[i];
