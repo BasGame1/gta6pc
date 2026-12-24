@@ -69,6 +69,17 @@ curl -fsSL https://raw.githubusercontent.com/BasGame1/gta6pc/refs/heads/main/scr
 
 ---
 
+# AMD SUPPORT
+
+> [!CAUTION]
+> AMD support is **experimental** and Linux only
+
+Experimental AMD support uses ([PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b)) and is built automatically by the same installer when AMD is detected or `-a` is passed to the `init.sh`
+
+For more info check [docs/amd.md](docs/amd.md).
+
+---
+
 ### Mirrors & Community
 
 - **GitHub:** https://github.com/BasGame1/gta6pc
