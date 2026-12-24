@@ -71,11 +71,12 @@ ARGS="$NVD_ARGS"
 
 help_menu() {
    printc "---HELP MENU---"
-   printc "USAGE: ./init.sh [-a|-n] [-i|-c|-u|-b|-h] [exe_path]"
+   printc "USAGE: ./init.sh [-a|-n] [-i|-c|-u|-b|-p|-h] [exe_path|portable_target]"
    printc "-a, --amd      Force AMD path (experimental Linux PengVIn submodule)"
    printc "-n, --nvidia   Force NVIDIA path (skip GPU auto-detection)"
    printc "-i, -c         Compiles the runtime and files (install)"
    printc "-b             Boots the game (uses 2nd arg if provided, otherwise hardcoded EXE_PATH)"
+   printc "-p, --portable Packs portable zip(s) in out/ (linux-nvidia, linux-amd, windows, all)"
    printc "-u             Updates the project to the latest version"
    printc "-h             Shows this menu"
    printc "In case no arg is provided, it will update, try to install and boot"
@@ -178,6 +179,138 @@ boot() {
    "$OUT_DIR/gta6rt.sh" "$EXE_PATH" &
 }
 
+package_one_portable() {
+   local target="$1"
+   local win_build="$ROOT_DIR/runtime/build-windows"
+   local linux_build="$ROOT_DIR/runtime/build"
+   local stage="$ROOT_DIR/out/portable/$target"
+   local archive="$ROOT_DIR/out/portable-$target.zip"
+
+   rm -rf "$stage" "$archive"
+   mkdir -p "$stage"
+   cp "$win_build/gta6rt.exe" "$win_build/gta6rt_tls_host.dll" "$stage/"
+
+   case "$target" in
+      linux-nvidia|linux-amd)
+         local vk_dev="NVIDIA"
+         if [ "$target" = "linux-amd" ]; then
+            vk_dev="AMD"
+            if [ -d "$ROOT_DIR/runtime/amd/generated" ]; then
+               mkdir -p "$stage/amd"
+               cp -r "$ROOT_DIR/runtime/amd/generated" "$stage/amd/"
+               [ -f "$win_build/amd/leonida_amd_compat.lib" ] && cp "$win_build/amd/leonida_amd_compat.lib" "$stage/amd/"
+               [ -f "$linux_build/amd/libleonida_amd_compat.a" ] && cp "$linux_build/amd/libleonida_amd_compat.a" "$stage/amd/"
+               [ -f "$linux_build/amd/amd_compat_test" ] && cp "$linux_build/amd/amd_compat_test" "$stage/amd/"
+            fi
+         fi
+         cat > "$stage/run.sh" <<EOF
+#!/bin/bash
+set -euo pipefail
+DIR="\$(cd "\$(dirname "\$0")" && pwd)"
+GAME_EXE="\${1:-}"
+if [ -z "\$GAME_EXE" ]; then
+   for f in "\$DIR"/*.exe; do
+      [ -e "\$f" ] || continue
+      [ "\$(basename "\$f")" = "gta6rt.exe" ] && continue
+      GAME_EXE="\$f"
+      break
+   done
+fi
+if [ -z "\$GAME_EXE" ] || [ ! -f "\$GAME_EXE" ]; then
+   echo "Usage: ./run.sh [path/to/game.exe] (or place the game .exe next to this script)" >&2
+   exit 1
+fi
+export DISPLAY="\${DISPLAY:-:0}"
+export WINEPREFIX="\${WINEPREFIX:-\$DIR/wineprefix}"
+export LEONIDA_D3D12=vulkan
+export LEONIDA_VK_DEVICE=$vk_dev
+export LEONIDA_ARENA_MB="\${LEONIDA_ARENA_MB:-2048}"
+export LEONIDA_PIPELINE_CACHE_BYTES="\${LEONIDA_PIPELINE_CACHE_BYTES:-4294967296}"
+export LEONIDA_KBM_GTA="\${LEONIDA_KBM_GTA:-1}"
+export LEONIDA_KEYBOARD_PAD="\${LEONIDA_KEYBOARD_PAD:-always}"
+exec wine "\$DIR/gta6rt.exe" "\$GAME_EXE"
+EOF
+         chmod +x "$stage/run.sh"
+         ;;
+      windows)
+         cat > "$stage/run.bat" <<'EOF'
+@echo off
+setlocal
+set "DIR=%~dp0"
+set "GAME_EXE=%~1"
+if "%GAME_EXE%"=="" (
+   for %%F in ("%DIR%*.exe") do (
+      if /I not "%%~nxF"=="gta6rt.exe" if "%GAME_EXE%"=="" set "GAME_EXE=%%~fF"
+   )
+)
+if "%GAME_EXE%"=="" (
+   echo Usage: run.bat [path\to\game.exe] (or place the game .exe next to this script)
+   exit /b 1
+)
+set "LEONIDA_D3D12=vulkan"
+if not defined LEONIDA_VK_DEVICE set "LEONIDA_VK_DEVICE=NVIDIA"
+if not defined LEONIDA_ARENA_MB set "LEONIDA_ARENA_MB=2048"
+if not defined LEONIDA_PIPELINE_CACHE_BYTES set "LEONIDA_PIPELINE_CACHE_BYTES=4294967296"
+if not defined LEONIDA_KBM_GTA set "LEONIDA_KBM_GTA=1"
+if not defined LEONIDA_KEYBOARD_PAD set "LEONIDA_KEYBOARD_PAD=always"
+"%DIR%gta6rt.exe" "%GAME_EXE%"
+EOF
+         ;;
+      *)
+         error "Unknown portable target: $target (use linux-nvidia, linux-amd, windows, all)"
+         exit 1
+         ;;
+   esac
+
+   python3 - "$stage" "$archive" <<'PY'
+import os, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zf:
+    for root, _, files in os.walk(src):
+        for name in sorted(files):
+            full = os.path.join(root, name)
+            arc = os.path.relpath(full, src)
+            zf.write(full, arc)
+PY
+   success "Created portable package: $archive"
+}
+
+package_portable() {
+   local choice="${1:-}"
+   if [ -z "$choice" ]; then
+      printc "Select portable target:"
+      printc "1) linux-nvidia"
+      printc "2) linux-amd"
+      printc "3) windows"
+      printc "4) all"
+      read -r -p "Choice [1-4]: " choice
+   fi
+   case "$choice" in
+      1|linux-nvidia) choice="linux-nvidia" ;;
+      2|linux-amd) choice="linux-amd" ;;
+      3|windows|windows-nvidia) choice="windows" ;;
+      4|all) choice="all" ;;
+      *)
+         error "Invalid portable choice: $choice"
+         exit 1
+         ;;
+   esac
+
+   if [ ! -f "$ROOT_DIR/runtime/build-windows/gta6rt.exe" ] || [ ! -f "$ROOT_DIR/runtime/build-windows/gta6rt_tls_host.dll" ]; then
+      info "Compiled Windows runtime not found in runtime/build-windows; building first..."
+      compile_rt
+   fi
+
+   mkdir -p "$ROOT_DIR/out"
+   if [ "$choice" = "all" ]; then
+      package_one_portable linux-nvidia
+      package_one_portable linux-amd
+      package_one_portable windows
+   else
+      package_one_portable "$choice"
+   fi
+}
+
 update() {
    info "Updating the project"
    git remote set-url origin "$ORIGIN" 2>/dev/null || true
@@ -209,6 +342,9 @@ get_args() {
          u|update|-u|--update)
             action="update"
             ;;
+         p|portable|-p|--portable)
+            action="portable"
+            ;;
          *)
             if [ -z "$target_arg" ]; then
                target_arg="$1"
@@ -226,6 +362,9 @@ get_args() {
          ;;
       boot)
          boot "$target_arg"
+         ;;
+      portable)
+         package_portable "$target_arg"
          ;;
       update)
          update

@@ -100,15 +100,21 @@ if /I "%ARG1%"=="--update" goto :update_cmd
 if /I "%ARG1%"=="u" goto :update_cmd
 if /I "%ARG1%"=="update" goto :update_cmd
 
+if /I "%ARG1%"=="-p" goto :portable_cmd
+if /I "%ARG1%"=="--portable" goto :portable_cmd
+if /I "%ARG1%"=="p" goto :portable_cmd
+if /I "%ARG1%"=="portable" goto :portable_cmd
+
 goto :help_menu
 
 :help_menu
 call "%HELPER%" printc "---HELP MENU---"
-call "%HELPER%" printc "USAGE: init.bat [-a|-n] [-c|-i|-u|-b|-h] [exe_path]"
+call "%HELPER%" printc "USAGE: init.bat [-a|-n] [-c|-i|-u|-b|-p|-h] [exe_path|portable_target]"
 call "%HELPER%" printc "-a, --amd      Force AMD target (experimental third_party/PengVIn build is Linux-only)"
 call "%HELPER%" printc "-n, --nvidia   Force NVIDIA target (skip GPU auto-detection)"
 call "%HELPER%" printc "-c, -i         Compiles the runtime and files (install)"
 call "%HELPER%" printc "-b, --boot     Boots the game (uses 2nd arg if provided, otherwise hardcoded GAME_EXE)"
+call "%HELPER%" printc "-p, --portable Packs portable zip(s) in out\ (linux-nvidia, linux-amd, windows, all)"
 call "%HELPER%" printc "-u, --update   Updates the project to the latest version"
 call "%HELPER%" printc "-h, --help     Shows this menu"
 call "%HELPER%" printc "In case no arg is provided, it will update, try to install and boot"
@@ -268,3 +274,92 @@ if exist "%ROOT_DIR%\tools\leonida_launcher.py" (
 
 call "%HELPER%" error "No launcher script found"
 exit /b 1
+
+:portable_cmd
+set "P_CHOICE=%ARG2%"
+if "%P_CHOICE%"=="" (
+   call "%HELPER%" printc "Select portable target:"
+   call "%HELPER%" printc "1) linux-nvidia"
+   call "%HELPER%" printc "2) linux-amd"
+   call "%HELPER%" printc "3) windows"
+   call "%HELPER%" printc "4) all"
+   set /p "P_CHOICE=Choice [1-4]: "
+)
+if "%P_CHOICE%"=="1" set "P_CHOICE=linux-nvidia"
+if "%P_CHOICE%"=="2" set "P_CHOICE=linux-amd"
+if "%P_CHOICE%"=="3" set "P_CHOICE=windows"
+if /I "%P_CHOICE%"=="windows-nvidia" set "P_CHOICE=windows"
+if "%P_CHOICE%"=="4" set "P_CHOICE=all"
+
+if not exist "%ROOT_DIR%\runtime\build-windows\gta6rt.exe" (
+   call "%HELPER%" error "Compiled runtime not found in runtime\build-windows\. Run init.bat -i first."
+   exit /b 1
+)
+if not exist "%ROOT_DIR%\out" mkdir "%ROOT_DIR%\out"
+
+if /I "%P_CHOICE%"=="all" (
+   call :pack_one linux-nvidia || exit /b 1
+   call :pack_one linux-amd || exit /b 1
+   call :pack_one windows || exit /b 1
+   exit /b 0
+)
+if /I "%P_CHOICE%"=="linux-nvidia" goto :pack_single
+if /I "%P_CHOICE%"=="linux-amd" goto :pack_single
+if /I "%P_CHOICE%"=="windows" goto :pack_single
+call "%HELPER%" error "Invalid portable choice: %P_CHOICE%"
+exit /b 1
+
+:pack_single
+call :pack_one "%P_CHOICE%"
+exit /b %ERRORLEVEL%
+
+:pack_one
+set "TARGET=%~1"
+set "STAGE=%ROOT_DIR%\out\portable\%TARGET%"
+set "ARCHIVE=%ROOT_DIR%\out\portable-%TARGET%.zip"
+if exist "%STAGE%" rmdir /s /q "%STAGE%"
+if exist "%ARCHIVE%" del /q "%ARCHIVE%"
+mkdir "%STAGE%"
+copy /y "%ROOT_DIR%\runtime\build-windows\gta6rt.exe" "%STAGE%\" >nul
+copy /y "%ROOT_DIR%\runtime\build-windows\gta6rt_tls_host.dll" "%STAGE%\" >nul
+
+if /I "%TARGET%"=="windows" (
+   > "%STAGE%\run.bat" (
+      echo @echo off
+      echo setlocal
+      echo set "DIR=%%~dp0"
+      echo set "GAME_EXE=%%~1"
+      echo if "%%GAME_EXE%%"=="" for %%%%F in ^("%%DIR%%*.exe"^) do if /I not "%%%%~nxF"=="gta6rt.exe" if "%%GAME_EXE%%"=="" set "GAME_EXE=%%%%~fF"
+      echo if "%%GAME_EXE%%"=="" ^(echo Usage: run.bat [path\to\game.exe] ^& exit /b 1^)
+      echo set "LEONIDA_D3D12=vulkan"
+      echo if not defined LEONIDA_VK_DEVICE set "LEONIDA_VK_DEVICE=NVIDIA"
+      echo "%%DIR%%gta6rt.exe" "%%GAME_EXE%%"
+   )
+) else (
+   set "VK_DEV=NVIDIA"
+   if /I "%TARGET%"=="linux-amd" (
+      set "VK_DEV=AMD"
+      if exist "%ROOT_DIR%\runtime\amd\generated" (
+         mkdir "%STAGE%\amd"
+         xcopy /e /i /y "%ROOT_DIR%\runtime\amd\generated" "%STAGE%\amd\generated" >nul
+         if exist "%ROOT_DIR%\runtime\build-windows\amd\leonida_amd_compat.lib" copy /y "%ROOT_DIR%\runtime\build-windows\amd\leonida_amd_compat.lib" "%STAGE%\amd\" >nul
+      )
+   )
+   > "%STAGE%\run.sh" (
+      echo #!/bin/bash
+      echo set -euo pipefail
+      echo DIR="$(cd "$(dirname "$0")" && pwd)"
+      echo GAME_EXE="${1:-}"
+      echo if [ -z "$GAME_EXE" ]; then for f in "$DIR"/*.exe; do [ -e "$f" ] ^|^| continue; [ "$(basename "$f")" = "gta6rt.exe" ] ^&^& continue; GAME_EXE="$f"; break; done; fi
+      echo [ -n "$GAME_EXE" ] ^&^& [ -f "$GAME_EXE" ] ^|^| { echo "Usage: ./run.sh [path/to/game.exe]" ^>^&2; exit 1; }
+      echo export WINEPREFIX="${WINEPREFIX:-$DIR/wineprefix}" LEONIDA_D3D12=vulkan LEONIDA_VK_DEVICE=%VK_DEV%
+      echo exec wine "$DIR/gta6rt.exe" "$GAME_EXE"
+   )
+)
+powershell -NoProfile -Command "Compress-Archive -Path '%STAGE%\*' -DestinationPath '%ARCHIVE%' -Force"
+if errorlevel 1 (
+   call "%HELPER%" error "Failed to create %ARCHIVE%"
+   exit /b 1
+)
+call "%HELPER%" success "Created portable package: %ARCHIVE%"
+exit /b 0
