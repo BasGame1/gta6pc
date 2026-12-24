@@ -29,8 +29,51 @@ rem set "LEONIDA_TITLE_WATCHDOG_KICK=<trap_rva>,<kick_rva>"
 
 call "%HELPER%" banner
 
-set "ARG1=%~1"
-set "ARG2=%~2"
+set "GPU_TARGET="
+set "ACTION="
+set "ARG2="
+
+:parse_args
+if "%~1"=="" goto :args_done
+if /I "%~1"=="-a" (
+   set "GPU_TARGET=amd"
+   shift
+   goto :parse_args
+)
+if /I "%~1"=="--amd" (
+   set "GPU_TARGET=amd"
+   shift
+   goto :parse_args
+)
+if /I "%~1"=="-n" (
+   set "GPU_TARGET=nvidia"
+   shift
+   goto :parse_args
+)
+if /I "%~1"=="--nvidia" (
+   set "GPU_TARGET=nvidia"
+   shift
+   goto :parse_args
+)
+if "%ACTION%"=="" (
+   set "ACTION=%~1"
+) else if "%ARG2%"=="" (
+   set "ARG2=%~1"
+)
+shift
+goto :parse_args
+
+:args_done
+if "%GPU_TARGET%"=="" call :detect_gpu
+if /I "%GPU_TARGET%"=="amd" (
+   set "LEONIDA_VK_DEVICE=AMD"
+   call "%HELPER%" info "GPU target: amd (experimental third_party/PengVIn build is Linux-only; using Windows gta6rt with LEONIDA_VK_DEVICE=AMD)"
+) else (
+   set "LEONIDA_VK_DEVICE=NVIDIA"
+   call "%HELPER%" info "GPU target: nvidia"
+)
+
+set "ARG1=%ACTION%"
 
 if "%ARG1%"=="" goto :default_flow
 if /I "%ARG1%"=="-h" goto :help_menu
@@ -61,12 +104,26 @@ goto :help_menu
 
 :help_menu
 call "%HELPER%" printc "---HELP MENU---"
-call "%HELPER%" printc "USAGE: init.bat [-c|-u|-b|-h] [exe_path]"
-call "%HELPER%" printc "-c, --compile  Compiles the runtime and files"
+call "%HELPER%" printc "USAGE: init.bat [-a|-n] [-c|-i|-u|-b|-h] [exe_path]"
+call "%HELPER%" printc "-a, --amd      Force AMD target (experimental third_party/PengVIn build is Linux-only)"
+call "%HELPER%" printc "-n, --nvidia   Force NVIDIA target (skip GPU auto-detection)"
+call "%HELPER%" printc "-c, -i         Compiles the runtime and files (install)"
 call "%HELPER%" printc "-b, --boot     Boots the game (uses 2nd arg if provided, otherwise hardcoded GAME_EXE)"
 call "%HELPER%" printc "-u, --update   Updates the project to the latest version"
 call "%HELPER%" printc "-h, --help     Shows this menu"
 call "%HELPER%" printc "In case no arg is provided, it will update, try to install and boot"
+exit /b 0
+
+:detect_gpu
+set "GPU_INFO="
+for /f "usebackq delims=" %%G in (`powershell -NoProfile -Command "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name" 2^>nul`) do (
+   echo %%G | findstr /I "NVIDIA GeForce" >nul && set "GPU_TARGET=nvidia"
+   if "%GPU_TARGET%"=="" echo %%G | findstr /I "AMD Radeon" >nul && set "GPU_TARGET=amd"
+)
+if "%GPU_TARGET%"=="" (
+   call "%HELPER%" info "Could not detect GPU vendor; defaulting to nvidia (use -a for AMD, -n for NVIDIA)."
+   set "GPU_TARGET=nvidia"
+)
 exit /b 0
 
 :default_flow

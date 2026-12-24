@@ -6,11 +6,60 @@ set "ROOT_DIR=%BASE_DIR%"
 set "GIT_REPO=github.com"
 set "REPO=BasGame1/gta6pc"
 set "EXE_PATH="
+set "GPU_TARGET="
 set "HELPER=%~dp0helpers\helper.bat"
 if not exist "%HELPER%" if exist "%~dp0scripts\helper.bat" set "HELPER=%~dp0scripts\helper.bat"
 
+:parse_args
+if "%~1"=="" goto :args_done
+if /I "%~1"=="-a" (
+   set "GPU_TARGET=amd"
+   shift
+   goto :parse_args
+)
+if /I "%~1"=="--amd" (
+   set "GPU_TARGET=amd"
+   shift
+   goto :parse_args
+)
+if /I "%~1"=="-n" (
+   set "GPU_TARGET=nvidia"
+   shift
+   goto :parse_args
+)
+if /I "%~1"=="--nvidia" (
+   set "GPU_TARGET=nvidia"
+   shift
+   goto :parse_args
+)
+if /I "%~1"=="-h" (
+   call :log printc "USAGE: install-windows.bat [-a|--amd|-n|--nvidia]"
+   exit /b 0
+)
+shift
+goto :parse_args
+
+:args_done
 if exist "%HELPER%" (
    call "%HELPER%" banner
+)
+
+if "%GPU_TARGET%"=="" (
+   for /f "usebackq delims=" %%G in (`powershell -NoProfile -Command "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name" 2^>nul`) do (
+      echo %%G | findstr /I "NVIDIA GeForce" >nul && set "GPU_TARGET=nvidia"
+      if "%GPU_TARGET%"=="" echo %%G | findstr /I "AMD Radeon" >nul && set "GPU_TARGET=amd"
+   )
+)
+if "%GPU_TARGET%"=="" (
+   call :log info "Could not detect GPU vendor; defaulting to nvidia (use -a for AMD, -n for NVIDIA)."
+   set "GPU_TARGET=nvidia"
+)
+if /I "%GPU_TARGET%"=="amd" (
+   call :log info "GPU target: amd (experimental third_party/PengVIn build is Linux-only; using Windows gta6rt with LEONIDA_VK_DEVICE=AMD)"
+   set "GPU_FLAG=-a"
+) else (
+   call :log info "GPU target: nvidia"
+   set "GPU_FLAG=-n"
 )
 
 where winget >nul 2>nul
@@ -93,8 +142,8 @@ if exist "%ROOT_DIR%\d3d12\Get-D3D12.cmd" (
 )
 
 if exist "%ROOT_DIR%\init.bat" (
-   call :log info "Running initial build via init.bat -i..."
-   call "%ROOT_DIR%\init.bat" -i
+   call :log info "Running initial build via init.bat %GPU_FLAG% -i..."
+   call "%ROOT_DIR%\init.bat" %GPU_FLAG% -i
    if errorlevel 1 (
       call :log error "Initial build failed."
       exit /b 1
