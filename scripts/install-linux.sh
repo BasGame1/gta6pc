@@ -6,6 +6,30 @@ GIT_REPO="github.com"
 REPO="BasGame1/gta6pc"
 EXE_PATH=""
 MANAGER=""
+GPU_TARGET=""
+
+detect_gpu() {
+   if [ -n "$GPU_TARGET" ]; then
+      info "GPU target forced by flag: $GPU_TARGET"
+      return 0
+   fi
+   local info_out=""
+   if command -v lspci >/dev/null 2>&1; then
+      info_out="$(lspci 2>/dev/null | grep -iE 'vga|3d|display' || true)"
+   fi
+   if [ -z "$info_out" ] && command -v vulkaninfo >/dev/null 2>&1; then
+      info_out="$(vulkaninfo --summary 2>/dev/null | grep -iE 'vendorID|deviceName' || true)"
+   fi
+   if printf '%s\n' "$info_out" | grep -iqE 'nvidia|10de|geforce'; then
+      GPU_TARGET="nvidia"
+   elif printf '%s\n' "$info_out" | grep -iqE 'amd|radeon|1002|advanced micro devices'; then
+      GPU_TARGET="amd"
+   else
+      info "Could not detect GPU vendor; defaulting to nvidia (use -a for AMD, -n for NVIDIA)."
+      GPU_TARGET="nvidia"
+   fi
+   info "Detected GPU target: $GPU_TARGET"
+}
 
 GRAD_R=(255 242 145 20)
 GRAD_G=(195 92  85  120)
@@ -231,7 +255,11 @@ install_distro_deps() {
 check_deps() {
    local missing=()
    local cmd
-   for cmd in git curl python3 cmake ninja clang lld dotnet; do
+   local req=(git curl python3 cmake ninja clang lld dotnet)
+   if [ "$GPU_TARGET" = "amd" ]; then
+      req+=(glslangValidator)
+   fi
+   for cmd in "${req[@]}"; do
       if ! command -v "$cmd" >/dev/null 2>&1; then
          missing+=("$cmd")
       fi
@@ -257,7 +285,28 @@ check_deps() {
 }
 
 installation() {
+   while [ "$#" -gt 0 ]; do
+      case "$1" in
+         -a|--amd)
+            GPU_TARGET="amd"
+            ;;
+         -n|--nvidia)
+            GPU_TARGET="nvidia"
+            ;;
+         -h|--help)
+            printc "USAGE: ./install-linux.sh [-a|--amd|-n|--nvidia]"
+            exit 0
+            ;;
+         *)
+            error "Unknown option: $1"
+            exit 2
+            ;;
+      esac
+      shift
+   done
+
    banner
+   detect_gpu
    get_manager || true
    install_distro_deps
    check_deps
@@ -289,9 +338,13 @@ installation() {
       xwin --accept-license splat --output "$HOME/.local/share/xwin-sdk"
    fi
 
+   local gpu_flag="-n"
+   if [ "$GPU_TARGET" = "amd" ]; then
+      gpu_flag="-a"
+   fi
    if [ -f "$ROOT_DIR/init.sh" ]; then
       chmod +x "$ROOT_DIR/init.sh"
-      (cd "$ROOT_DIR" && ./init.sh -i)
+      (cd "$ROOT_DIR" && ./init.sh "$gpu_flag" -i)
    fi
 
    export WINEPREFIX="$HOME/.local/share/leonida-wine"

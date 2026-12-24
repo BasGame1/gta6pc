@@ -21,20 +21,63 @@ export LEONIDA_KEYBOARD_PAD=always
 # export LEONIDA_TITLE_WATCHDOG=0
 # export LEONIDA_TITLE_WATCHDOG_KICK=<trap_rva>,<kick_rva>
 "
-AMD_ARGS=""
+AMD_ARGS="export DISPLAY=:0
+export WINEPREFIX=\"$HOME/.local/share/leonida-wine\"
+export LEONIDA_D3D12=vulkan
+export LEONIDA_VK_DEVICE=AMD
+export LEONIDA_ARENA_MB=2048
+export LEONIDA_PIPELINE_CACHE_BYTES=4294967296
+export LEONIDA_KBM_GTA=1
+export LEONIDA_KEYBOARD_PAD=always
+"
+GPU_TARGET=""
 
-# Default is nvidia, for amd add the neccesary args
+detect_gpu() {
+   if [ -n "$GPU_TARGET" ]; then
+      info "GPU target forced by flag: $GPU_TARGET"
+      return 0
+   fi
+   local info_out=""
+   if command -v lspci >/dev/null 2>&1; then
+      info_out="$(lspci 2>/dev/null | grep -iE 'vga|3d|display' || true)"
+   fi
+   if [ -z "$info_out" ] && command -v vulkaninfo >/dev/null 2>&1; then
+      info_out="$(vulkaninfo --summary 2>/dev/null | grep -iE 'vendorID|deviceName' || true)"
+   fi
+   if printf '%s\n' "$info_out" | grep -iqE 'nvidia|10de|geforce'; then
+      GPU_TARGET="nvidia"
+   elif printf '%s\n' "$info_out" | grep -iqE 'amd|radeon|1002|advanced micro devices'; then
+      GPU_TARGET="amd"
+   else
+      info "Could not detect GPU vendor; defaulting to nvidia (use -a for AMD, -n for NVIDIA)."
+      GPU_TARGET="nvidia"
+   fi
+   info "Detected GPU target: $GPU_TARGET"
+}
+
+select_gpu_args() {
+   detect_gpu
+   if [ "$GPU_TARGET" = "amd" ]; then
+      ARGS="$AMD_ARGS"
+   else
+      ARGS="$NVD_ARGS"
+   fi
+}
+
+# Default is nvidia, overridden by detect_gpu / -a / -n
 ARGS="$NVD_ARGS"
 
 
 
 help_menu() {
    printc "---HELP MENU---"
-   printc "USAGE: ./init.sh [-i|-c|-u|-b|-h] [exe_path]"
-   printc "-i, -c Compiles the runtime and files (install)"
-   printc "-b     Boots the game (uses 2nd arg if provided, otherwise hardcoded EXE_PATH)"
-   printc "-u     Updates the project to the latest version"
-   printc "-h     Shows this menu"
+   printc "USAGE: ./init.sh [-a|-n] [-i|-c|-u|-b|-h] [exe_path]"
+   printc "-a, --amd      Force AMD path (experimental Linux PengVIn submodule)"
+   printc "-n, --nvidia   Force NVIDIA path (skip GPU auto-detection)"
+   printc "-i, -c         Compiles the runtime and files (install)"
+   printc "-b             Boots the game (uses 2nd arg if provided, otherwise hardcoded EXE_PATH)"
+   printc "-u             Updates the project to the latest version"
+   printc "-h             Shows this menu"
    printc "In case no arg is provided, it will update, try to install and boot"
    exit 0
 }
@@ -65,7 +108,38 @@ check_deps() {
 
 compile_rt() {
    local game_dir="${1:-$GAME_DIR}"
-   printc "Compiling the runtime and files"
+   select_gpu_args
+   printc "Compiling the runtime and files ($GPU_TARGET)"
+   if [ "$GPU_TARGET" = "amd" ]; then
+      if [ "$(uname -s)" != "Linux" ]; then
+         error "Experimental AMD build (third_party/PengVIn) is Linux-only."
+         exit 1
+      fi
+      if [ -r /proc/cpuinfo ] && ! grep -qw avx2 /proc/cpuinfo; then
+         error "CPU lacks AVX2 support (required by PengVIn)."
+         exit 1
+      fi
+      local missing=()
+      local cmd
+      for cmd in git curl cargo cc glslangValidator; do
+         command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
+      done
+      if (( ${#missing[@]} > 0 )); then
+         error "Missing required tools for AMD build: ${missing[*]}"
+         exit 1
+      fi
+      info "AMD target selected: updating and building third_party/PengVIn (experimental)"
+      git submodule update --init --recursive third_party/PengVIn
+      if [ -f "$ROOT_DIR/third_party/PengVIn/install.sh" ]; then
+         chmod +x "$ROOT_DIR/third_party/PengVIn/install.sh"
+         (cd "$ROOT_DIR/third_party/PengVIn" && ./install.sh)
+         mark_installed
+         success "Experimental AMD (PengVIn) install completed"
+         return 0
+      fi
+      error "third_party/PengVIn/install.sh not found"
+      exit 1
+   fi
    check_deps
    git submodule update --init --recursive
    cmake -S runtime -B runtime/build/linux -G Ninja -DLEONIDA_VULKAN_HEADERS_FETCH=ON
@@ -85,6 +159,7 @@ compile_rt() {
 }
 
 boot() {
+   select_gpu_args
    if [ -n "${1:-}" ]; then
       EXE_PATH="$1"
    else
@@ -112,37 +187,63 @@ update() {
 }
 
 get_args() {
-   if [ -n "${1:-}" ]; then
+   local action=""
+   local target_arg=""
+   while [ "$#" -gt 0 ]; do
       case "$1" in
+         -a|--amd)
+            GPU_TARGET="amd"
+            ;;
+         -n|--nvidia)
+            GPU_TARGET="nvidia"
+            ;;
          h|help|-h|--help)
             help_menu
             ;;
          i|install|-i|--install|c|compile|-c|--compile)
-            compile_rt "${2:-}"
+            action="install"
             ;;
          b|boot|-b|--boot)
-            boot "${2:-}"
+            action="boot"
             ;;
          u|update|-u|--update)
-            update
+            action="update"
             ;;
          *)
-            help_menu
+            if [ -z "$target_arg" ]; then
+               target_arg="$1"
+            else
+               help_menu
+            fi
             ;;
       esac
-   else
-      info "No operation specified, doing all"
-      update
-      if if_installed; then
-         info "Skipping installation"
-      else
-         info "Installing"
-         compile_rt
-      fi
-      boot
-   fi
+      shift
+   done
+
+   case "$action" in
+      install)
+         compile_rt "$target_arg"
+         ;;
+      boot)
+         boot "$target_arg"
+         ;;
+      update)
+         update
+         ;;
+      "")
+         info "No operation specified, doing all"
+         update
+         if if_installed; then
+            info "Skipping installation"
+         else
+            info "Installing"
+            compile_rt
+         fi
+         boot "$target_arg"
+         ;;
+   esac
 }
 
 #### Execution ####
 banner
-get_args "${1:-}" "${2:-}"
+get_args "$@"
