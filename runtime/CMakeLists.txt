@@ -4882,6 +4882,19 @@ else()
   leonida_vulkan_headers_missing()
 endif()
 
+# Optional AMD compatibility library backed by third_party/PengVIn. Skipped without error when absent.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/amd/CMakeLists.txt")
+  add_subdirectory(amd)
+  if(TARGET leonida_amd_compat)
+    foreach(_amd_target gta6rt gta6rt_d3d12_com d3d12_state_map_test)
+      if(TARGET ${_amd_target})
+        target_link_libraries(${_amd_target} PUBLIC leonida_amd_compat)
+        target_compile_definitions(${_amd_target} PUBLIC LEONIDA_HAS_AMD_COMPAT=1)
+      endif()
+    endforeach()
+  endif()
+endif()
+
 # Timed condition-variable waits on Wine 9 (#3796): every Windows executable and DLL built against the dynamic CRT
 # (/MD, the default) gets src/crt_timed_wait.cpp, which keeps msvcprt.lib's statically linked timed wait out of the
 # link so that a wait and the mutex it unlocks always use msvcp140's own layout. A target that links the CRT
