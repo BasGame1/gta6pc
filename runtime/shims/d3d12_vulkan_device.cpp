@@ -7928,8 +7928,39 @@ struct DeviceState {
                             VkImage dedicated_image = VK_NULL_HANDLE) const {
         VkMemoryAllocateFlagsInfo flags_info{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
         flags_info.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
-        for (const std::uint32_t i :
-             leonida::memory_type_order(memory, requirements.memoryTypeBits, required, preferred, requirements.size)) {
+        const std::vector<std::uint32_t> order =
+            leonida::memory_type_order(memory, requirements.memoryTypeBits, required, preferred, requirements.size);
+        bool has_local = false, has_host_fallback = false;
+        for (const std::uint32_t i : order) {
+            if (memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
+                has_local = true;
+            else
+                has_host_fallback = true;
+        }
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+        bool have_budget = false;
+        if (has_local && has_host_fallback && info.memory_budget && info.get_instance_proc && info.instance &&
+            info.physical) {
+            if (const auto get_props2 = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties2>(
+                    info.get_instance_proc(info.instance, "vkGetPhysicalDeviceMemoryProperties2"))) {
+                VkPhysicalDeviceMemoryProperties2 props2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, &budget};
+                get_props2(info.physical, &props2);
+                have_budget = true;
+            }
+        }
+        for (const std::uint32_t i : order) {
+            if (have_budget &&
+                leonida::skip_over_budget_device_local(memory, budget, i, requirements.size, order)) {
+                static std::atomic<int> budget_skipped{0};
+                if (budget_skipped.fetch_add(1, std::memory_order_relaxed) < 8)
+                    std::fprintf(stderr,
+                                 "[rt] d3d12: skipping over-budget DEVICE_LOCAL memory type %u (%llu bytes, heap %u "
+                                 "usage %llu / budget %llu MiB); falling back to system memory\n",
+                                 i, static_cast<unsigned long long>(requirements.size), memory.memoryTypes[i].heapIndex,
+                                 static_cast<unsigned long long>(budget.heapUsage[memory.memoryTypes[i].heapIndex] >> 20),
+                                 static_cast<unsigned long long>(budget.heapBudget[memory.memoryTypes[i].heapIndex] >> 20));
+                continue;
+            }
             VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
             if (device_address) allocate.pNext = &flags_info;
             VkMemoryDedicatedAllocateInfo dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
