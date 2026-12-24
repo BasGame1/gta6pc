@@ -62,3 +62,6 @@ logs/
 
 # Txt files to ignore
 *.txtignore
+
+# Generated AMD compatibility files copied from third_party/PengVIn at configure time
+runtime/amd/generated/
