@@ -74,6 +74,3 @@ curl -fsSL https://raw.githubusercontent.com/BasGame1/gta6pc/refs/heads/main/scr
 - **GitHub:** https://github.com/BasGame1/gta6pc
 - **GitLab:** https://gitlab.com/BasGame1/gta2pc
 - **Telegram:** https://t.me/PixelifyNext
-
-> [!NOTE]
-> The prs/ folder was used as a way to record the prs related to the project, does not have any practical use now. Ignore it 
