@@ -71,4 +71,28 @@ inline bool spilled_to_host(VkMemoryPropertyFlags required, VkMemoryPropertyFlag
            !(chosen & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 }
 
+// True when `type_index` is on a DEVICE_LOCAL heap whose VK_EXT_memory_budget has fewer than `size` bytes remaining
+// (usage + size > budget), and another candidate in `order` lives outside DEVICE_LOCAL so fallback is possible.
+// Prevents calling vkAllocateMemory on an over-budget VRAM heap (NVIDIA 620.x under Wine can SIGSEGV instead of
+// returning VK_ERROR_OUT_OF_DEVICE_MEMORY when VRAM is tight).
+inline bool skip_over_budget_device_local(const VkPhysicalDeviceMemoryProperties& memory,
+                                          const VkPhysicalDeviceMemoryBudgetPropertiesEXT& budget,
+                                          std::uint32_t type_index, VkDeviceSize size,
+                                          const std::vector<std::uint32_t>& order) {
+    if (type_index >= memory.memoryTypeCount || type_index >= VK_MAX_MEMORY_TYPES) return false;
+    const VkMemoryType& type = memory.memoryTypes[type_index];
+    if (!(type.propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) return false;
+    if (type.heapIndex >= memory.memoryHeapCount || type.heapIndex >= VK_MAX_MEMORY_HEAPS) return false;
+    const VkDeviceSize heap_budget = budget.heapBudget[type.heapIndex];
+    if (heap_budget == 0) return false;
+    const VkDeviceSize heap_usage = budget.heapUsage[type.heapIndex];
+    if (heap_usage <= heap_budget && size <= heap_budget - heap_usage) return false;
+    for (const std::uint32_t other : order) {
+        if (other < memory.memoryTypeCount && other < VK_MAX_MEMORY_TYPES &&
+            !(memory.memoryTypes[other].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+            return true;
+    }
+    return false;
+}
+
 }  // namespace leonida

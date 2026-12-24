@@ -901,6 +901,17 @@ static int memory_tests() {
         CHECK(memory_type_order(memory, 0xF, host, local, 64ull << 30).empty());           // nothing that large
         memory.memoryHeaps[2].size = 24ull << 30;                                         // Resizable BAR on
         CHECK(memory_type_order(memory, 0xF, host, local, 256 * mib) == (order{3, 1, 2}));
+        // skip_over_budget_device_local: falls back to system memory when DEVICE_LOCAL heap would exceed budget.
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+        budget.heapBudget[0] = 776 * mib;
+        budget.heapUsage[0] = 747 * mib;
+        const order full_order{0, 1, 2};
+        CHECK(!skip_over_budget_device_local(memory, budget, 0, 29 * mib, full_order));   // exact fit
+        CHECK(skip_over_budget_device_local(memory, budget, 0, 30 * mib, full_order));    // over budget -> fallback
+        CHECK(skip_over_budget_device_local(memory, budget, 0, UINT64_MAX, full_order));  // overflow-safe
+        CHECK(!skip_over_budget_device_local(memory, budget, 0, 30 * mib, order{0}));     // no fallback
+        budget.heapBudget[0] = 0;
+        CHECK(!skip_over_budget_device_local(memory, budget, 0, 30 * mib, full_order));   // unknown budget
     }
 
     // block_format: bytes per texel, or per 4x4 block for block-compressed formats, of one aspect as a copy lays a
